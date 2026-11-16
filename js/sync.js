@@ -161,7 +161,7 @@ const Sync = {
       const { data } = await supabaseClient.auth.getSession();
       const token = data && data.session && data.session.access_token;
       if (!token) return;
-      await fetch(`${SUPABASE_URL}/rest/v1/user_progress?on_conflict=user_id`, {
+      const res = await fetch(`${SUPABASE_URL}/rest/v1/user_progress?on_conflict=user_id`, {
         method: 'POST',
         keepalive: true,
         headers: {
@@ -172,7 +172,9 @@ const Sync = {
         },
         body: JSON.stringify({ user_id: userId, data: state, updated_at: new Date().toISOString() }),
       });
-      this._dirty = false;
+      // Solo un 2xx confirma el guardado (auditoría 2026-11-16, S4): un 401/5xx
+      // dejaba _dirty en false y el siguiente flush no reintentaba.
+      if (res && res.ok) this._dirty = false;
     } catch (e) {}
   },
 };

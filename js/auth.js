@@ -8,6 +8,12 @@
 // de SUPABASE_URL cubre el caso hermano: config.js ausente o fallido, que
 // antes mataba este archivo entero en el parseo (ReferenceError) y dejaba
 // la pantalla de login muerta sin mensaje.
+// Enlace de recuperación de contraseña (auditoría 2026-11-16, S3): supabase-js
+// consume el hash (#access_token=…&type=recovery) en su init asíncrono y puede
+// emitir PASSWORD_RECOVERY ANTES de que Auth.init() se suscriba. Se detecta
+// aquí, antes de createClient, para no perder la señal.
+const _RECOVERY_FROM_URL = /(^#|&)type=recovery(&|$)/.test((window.location && window.location.hash) || '');
+
 let supabaseClient = null;
 if (window.supabase && typeof SUPABASE_URL !== 'undefined' && typeof SUPABASE_ANON_KEY !== 'undefined') {
   const { createClient } = window.supabase;
@@ -21,6 +27,9 @@ const Auth = {
   // Marcada por App._applyBackup tras un import (2026-08-16): un import explícito
   // durante la ventana de reconciliación de login no debe ser pisado por la nube.
   _importedInWindow: false,
+  // Entrada vía enlace de recuperación: al terminar el login se pide la nueva
+  // contraseña (S3). La activa el hash de la URL o el evento PASSWORD_RECOVERY.
+  _recoveryPending: _RECOVERY_FROM_URL,
 
   /* ===== INIT ===== */
   async init() {
@@ -65,9 +74,29 @@ const Auth = {
         this.user = session.user;
         if (sameUserAlreadyLoaded) return;
         await this._onAuthSuccess(session.user);
+      } else if (event === 'PASSWORD_RECOVERY') {
+        // El enlace del email de recuperación (S3, auditoría 2026-11-16). Si
+        // la app ya está montada, pedir la nueva contraseña ahora; si no, la
+        // marca hace que _onAuthSuccess la pida al terminar de entrar.
+        this._recoveryPending = true;
+        if (App._initialized) this._openPasswordReset();
       } else if (event === 'SIGNED_OUT') {
         this.user = null;
         this._authInProgress = false;
+        // Auditoría 2026-11-16, S1/S7: soltar la cuenta saliente. Sin esto un
+        // guardado pendiente o el examen en curso seguían escribiendo bajo su
+        // id, y el listener de visibilitychange podía empujar su estado.
+        window.CAMPUS_USER_ID = null;
+        this._importedInWindow = false;
+        if (typeof Sync !== 'undefined') {
+          clearTimeout(Sync._saveTimer);
+          Sync._dirty = false;
+          Sync._reconciled = false;
+        }
+        if (typeof App !== 'undefined' && App.examTimer) {
+          clearInterval(App.examTimer);
+          App.examTimer = null;
+        }
         if (typeof Monitoring !== 'undefined') Monitoring.clearUser();
         this._clearSavedView();
         this._showAuthScreen();
@@ -221,9 +250,22 @@ const Auth = {
         this._authInProgress = false;
       });
     } else {
-      const preInitLocalTs = (App.state && App.state._updatedAt) || 0;
+      // Re-login sin recarga (logout → login, quizá con OTRA cuenta). Auditoría
+      // 2026-11-16, S1: antes la frescura se tomaba de App.state, que aún era el
+      // de la cuenta anterior — su sello reciente hacía que loadState creyera
+      // "más nueva" una copia local vieja del usuario entrante y la subiera
+      // encima de su progreso real de la nube; y durante la ventana de red el
+      // usuario nuevo veía (y podía guardar bajo su clave) el estado ajeno.
+      // Base = la copia local DEL USUARIO QUE ENTRA (CAMPUS_USER_ID ya apunta a
+      // él), con el mismo sello pre-init que la rama de arranque.
+      const localState = App.loadState();
+      const preInitLocalTs = (localState && localState._updatedAt) || 0;
+      App.state = localState;
+      App.updateSidebar();
+      if (typeof AvatarSelector.setUser === 'function') AvatarSelector.setUser(user.id);
       Sync._reconciled = false;
       Sync.loadState(user.id, preInitLocalTs).then(cloudState => {
+        if (this._importedInWindow) return; // import explícito en la ventana: gana
         App.state = cloudState || App.loadState();
         App.updateSidebar();
         App.navigate(App.currentView || 'dashboard');
@@ -236,6 +278,58 @@ const Auth = {
         App.saveState();
         this._authInProgress = false;
       });
+    }
+
+    // Entrada por el enlace de recuperación (S3): la sesión ya es válida, falta
+    // fijar la contraseña nueva — antes el enlace solo iniciaba sesión y la
+    // contraseña olvidada nunca llegaba a cambiarse.
+    if (this._recoveryPending) this._openPasswordReset();
+  },
+
+  /* ===== RECUPERACIÓN DE CONTRASEÑA (auditoría 2026-11-16, S3) ===== */
+  _openPasswordReset() {
+    const modal = document.getElementById('pwreset-modal');
+    if (!modal) return;
+    const input = document.getElementById('pwresetInput');
+    if (input) input.value = '';
+    this._pwresetMessage('');
+    this._pwresetReturnFocusEl = (typeof document.activeElement === 'object') ? document.activeElement : null;
+    modal.style.display = 'flex';
+    if (input && typeof input.focus === 'function') input.focus();
+  },
+
+  _closePasswordReset() {
+    const modal = document.getElementById('pwreset-modal');
+    if (modal) modal.style.display = 'none';
+    this._recoveryPending = false;
+    const el = this._pwresetReturnFocusEl;
+    if (el && typeof el.focus === 'function') el.focus();
+    this._pwresetReturnFocusEl = null;
+  },
+
+  _pwresetMessage(text) {
+    const el = document.getElementById('pwresetMessage');
+    if (!el) return;
+    el.textContent = text;
+    el.style.display = text ? 'block' : 'none';
+  },
+
+  async _submitPasswordReset() {
+    const input = document.getElementById('pwresetInput');
+    const password = input ? input.value : '';
+    if (!password) return;
+    if (!supabaseClient) { this._pwresetMessage(i18n.t('auth_err_generic')); return; }
+    const btn = document.getElementById('pwresetSubmit');
+    if (btn) btn.disabled = true;
+    try {
+      const { error } = await supabaseClient.auth.updateUser({ password });
+      if (error) throw error;
+      this._closePasswordReset();
+      if (typeof App !== 'undefined' && App.showToast) App.showToast(i18n.t('pw_reset_ok'), 'success');
+    } catch (err) {
+      this._pwresetMessage(this._getErrorMessage(err && err.message));
+    } finally {
+      if (btn) btn.disabled = false;
     }
   },
 
@@ -423,6 +517,17 @@ const Auth = {
       });
     }
 
+    // Modal de nueva contraseña (S3). Escape/Cancelar cierran sin cambiarla:
+    // la sesión ya es válida y el usuario puede volver a pedir el enlace.
+    const pwForm = document.getElementById('pwresetForm');
+    if (pwForm) {
+      pwForm.addEventListener('submit', (e) => { e.preventDefault(); this._submitPasswordReset(); });
+      document.getElementById('pwresetCancel').addEventListener('click', () => this._closePasswordReset());
+      document.getElementById('pwreset-modal').addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') this._closePasswordReset();
+      });
+    }
+
     document.getElementById('authForgot').addEventListener('click', async (e) => {
       e.preventDefault();
       if (!supabaseClient) { this._showLoadFailure(); return; }
@@ -431,8 +536,9 @@ const Auth = {
         this._showMessage(i18n.t('auth_enter_email_first'), 'error');
         return;
       }
+      // URL limpia (sin hash/query), igual que el redirect de Google OAuth.
       const { error } = await supabaseClient.auth.resetPasswordForEmail(email, {
-        redirectTo: window.location.href
+        redirectTo: window.location.origin + window.location.pathname
       });
       if (error) {
         this._showMessage(this._getErrorMessage(error.message), 'error');
@@ -450,6 +556,7 @@ const Auth = {
     if (msg.includes('Password should be at least')) return i18n.t('auth_err_password_length');
     if (msg.includes('Unable to validate email')) return i18n.t('auth_err_invalid_email');
     if (msg.includes('rate limit')) return i18n.t('auth_err_rate_limit');
+    if (msg.includes('should be different from the old password')) return i18n.t('auth_err_same_password');
     return msg;
   }
 };

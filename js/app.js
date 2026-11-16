@@ -40,6 +40,12 @@ const App = {
       const saved = localStorage.getItem(key);
       if (saved) return JSON.parse(saved);
     } catch (e) {}
+    return this._defaultState();
+  },
+
+  // Estado inicial de un alumno nuevo. Fábrica (objeto nuevo en cada llamada):
+  // la usan loadState y el saneado de backups (_sanitizeBackupState).
+  _defaultState() {
     return {
       xp: 0,
       lessonsCompleted: 0,
@@ -952,8 +958,12 @@ const App = {
     if (this.examTimer) clearInterval(this.examTimer);
     if (this.examTimeLeft > 0) {
       this.updateTimer();
+      // Contra reloj real (auditoría 2026-11-16, S5): contar ticks regalaba
+      // tiempo, porque los navegadores ralentizan setInterval con la pestaña
+      // oculta. El intervalo solo refresca; el tiempo sale del deadline.
+      const deadline = Date.now() + this.examTimeLeft * 1000;
       this.examTimer = setInterval(() => {
-        this.examTimeLeft--;
+        this.examTimeLeft = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
         this.updateTimer();
         if (this.examTimeLeft <= 0) {
           clearInterval(this.examTimer);
@@ -1725,18 +1735,27 @@ const App = {
     document.body.setAttribute('data-theme', savedTheme);
     document.getElementById('themeToggle').innerHTML = this._icon(savedTheme === 'light' ? 'sun' : 'moon');
 
-    this.updateSidebar();
-
-    const saved = this._restoreSavedView();
-    if (saved && saved.view === 'lesson' && saved.lesson) {
-      this.currentLesson = saved.lesson;
-      if (saved.expandedChapters) this._expandedChapters = new Set(saved.expandedChapters);
-      this.navigateToLesson(saved.lesson.chapterId, saved.lesson.topicId);
-    } else if (saved && saved.view && document.getElementById(`view-${saved.view}`)) {
-      if (saved.expandedChapters) this._expandedChapters = new Set(saved.expandedChapters);
-      this.navigate(saved.view);
-    } else {
-      this.navigate('dashboard');
+    // try/catch (auditoría 2026-11-16, S2): un estado corrupto (nube o
+    // localStorage) que hiciera reventar el primer render no debe abortar
+    // init() antes de registrar los listeners de abajo — sin ellos la app
+    // queda muerta en cada recarga. navigate() activa la vista ANTES de
+    // renderizar, así que aun con un render roto la navegación y la card
+    // estática de "Copia de seguridad" (Progreso) siguen operativas.
+    try {
+      this.updateSidebar();
+      const saved = this._restoreSavedView();
+      if (saved && saved.view === 'lesson' && saved.lesson) {
+        this.currentLesson = saved.lesson;
+        if (saved.expandedChapters) this._expandedChapters = new Set(saved.expandedChapters);
+        this.navigateToLesson(saved.lesson.chapterId, saved.lesson.topicId);
+      } else if (saved && saved.view && document.getElementById(`view-${saved.view}`)) {
+        if (saved.expandedChapters) this._expandedChapters = new Set(saved.expandedChapters);
+        this.navigate(saved.view);
+      } else {
+        this.navigate('dashboard');
+      }
+    } catch (e) {
+      console.error('[App] render inicial falló (¿estado corrupto?):', e);
     }
 
     // Event listeners
@@ -1801,7 +1820,8 @@ const App = {
         if (sidebar && sidebar.classList.contains('mobile-open')
             && t.id !== 'globalSearch'
             && !(typeof t.closest === 'function' && t.closest('#avatar-modal'))
-            && !(typeof t.closest === 'function' && t.closest('#celebration-modal'))) {
+            && !(typeof t.closest === 'function' && t.closest('#celebration-modal'))
+            && !(typeof t.closest === 'function' && t.closest('#pwreset-modal'))) {
           this._setDrawerOpen(false);
         }
       }
@@ -2072,18 +2092,76 @@ const App = {
     if (input) input.click();
   },
 
+  // Saneado profundo de un backup (auditoría 2026-11-16, hallazgo S2). La
+  // validación de primer nivel dejaba pasar p. ej. examHistory: [null], que se
+  // guardaba (local + nube) y hacía reventar renderReadiness/renderProgress en
+  // CADA arranque — la víctima ya no podía ni llegar al botón de importar.
+  // Devuelve un estado NUEVO construido sobre _defaultState() solo con campos
+  // conocidos y con el tipo correcto, o null si algo no cuadra (rechazo total,
+  // nunca reemplazo parcial — misma regla que el import original).
+  _sanitizeBackupState(st) {
+    if (!st || typeof st !== 'object' || Array.isArray(st)) return null;
+    const isObj = v => !!v && typeof v === 'object' && !Array.isArray(v);
+    const isCount = v => typeof v === 'number' && Number.isFinite(v) && v >= 0;
+    const isStr = v => typeof v === 'string';
+    // xp ≤ 500000: misma cota de cordura que el CHECK de la tabla leaderboard.
+    if (!isCount(st.xp) || st.xp > 500000) return null;
+    if (!Array.isArray(st.completedLessons) || !st.completedLessons.every(isStr)) return null;
+    if (!Array.isArray(st.examHistory) || !st.examHistory.every(e => isObj(e) && isCount(e.score))) return null;
+    if (!Array.isArray(st.activityLog) || !st.activityLog.every(isObj)) return null;
+
+    const out = this._defaultState();
+    out.xp = st.xp;
+    out.completedLessons = [...new Set(st.completedLessons)];
+    out.lessonsCompleted = out.completedLessons.length;
+    out.examHistory = st.examHistory.slice(-50);
+    out.activityLog = st.activityLog.slice(0, 20);
+    out.rankingOptIn = false;
+    out.rankingName = '';
+
+    const counts = ['flashcardsReviewed', 'examsCompleted', 'bestScore', 'streak', 'glossarySearches'];
+    for (const k of counts) {
+      if (k in st) { if (!isCount(st[k])) return null; out[k] = st[k]; }
+    }
+    const strOrNull = ['lastStudyDate', 'dailyChallengeDate'];
+    for (const k of strOrNull) {
+      if (k in st) { if (st[k] !== null && !isStr(st[k])) return null; out[k] = st[k]; }
+    }
+    // rankingOptIn NO se importa nunca: publicar el nombre en el ranking es un
+    // consentimiento explícito y no puede venir de un fichero (un backup ajeno
+    // publicaría bajo la cuenta de la víctima un nombre elegido por otro). Se
+    // queda en false; rankingName sí se conserva para prerrellenar el opt-in.
+    const bools = ['dailyChallengeCompleted', 'diplomaShown'];
+    for (const k of bools) {
+      if (k in st) { if (typeof st[k] !== 'boolean') return null; out[k] = st[k]; }
+    }
+    if ('achievements' in st) {
+      if (!Array.isArray(st.achievements) || !st.achievements.every(isStr)) return null;
+      out.achievements = st.achievements;
+    }
+    if ('celebratedChapters' in st) {
+      if (!Array.isArray(st.celebratedChapters) || !st.celebratedChapters.every(Number.isInteger)) return null;
+      out.celebratedChapters = st.celebratedChapters;
+    }
+    for (const k of ['chapterProgress', 'chapterQuizPassed']) {
+      if (k in st) { if (!isObj(st[k])) return null; out[k] = st[k]; }
+    }
+    if ('rankingName' in st) {
+      if (!isStr(st.rankingName) || st.rankingName.length > 30) return null;
+      out.rankingName = st.rankingName;
+    }
+    return out;
+  },
+
   _applyBackup(text) {
     let obj;
     try { obj = JSON.parse(text); } catch (e) {
       this.showToast(i18n.t('bk_import_invalid'), 'error');
       return false;
     }
-    const st = obj && obj.state;
-    const valid = obj && obj.app === 'mycampus-istqb' && obj.version === 1 &&
-      st && typeof st === 'object' &&
-      typeof st.xp === 'number' && Array.isArray(st.completedLessons) &&
-      Array.isArray(st.examHistory) && Array.isArray(st.activityLog);
-    if (!valid) {
+    const st = (obj && obj.app === 'mycampus-istqb' && obj.version === 1)
+      ? this._sanitizeBackupState(obj.state) : null;
+    if (!st) {
       this.showToast(i18n.t('bk_import_invalid'), 'error');
       return false;
     }

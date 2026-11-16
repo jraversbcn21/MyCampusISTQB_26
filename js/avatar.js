@@ -105,6 +105,24 @@ const AvatarSelector = {
     });
   },
 
+  // Cambio de cuenta sin recarga (auditoría 2026-11-16, S1). init() registra
+  // listeners y no puede re-ejecutarse; esto solo re-apunta el usuario (las
+  // claves de avatar/nombre son por usuario) y repinta su avatar — sin él, B
+  // veía el avatar de A y al editar su nombre lo guardaba bajo la clave de A.
+  setUser(userId) {
+    this._userId = userId;
+    const saved = this._getSavedId();
+    if (saved) {
+      this._applyToSidebar(AVATARS.find(a => a.id === saved));
+      return;
+    }
+    const el = document.getElementById('userAvatar');
+    if (!el) return;
+    el.textContent = '';
+    ['background', 'border', 'borderRadius', 'display', 'alignItems', 'justifyContent']
+      .forEach(p => { el.style[p] = ''; });
+  },
+
   /* ===== NAME EDIT ===== */
   _setupNameEdit() {
     const nameEl = document.getElementById('userName');

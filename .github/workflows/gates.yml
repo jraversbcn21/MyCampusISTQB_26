@@ -5,6 +5,10 @@ name: gates
 # y es un paso manual pre-release (ver CLAUDE.md).
 on: [push]
 
+# Mínimo privilegio (auditoría 2026-11-16, V4): los gates solo leen el repo.
+permissions:
+  contents: read
+
 jobs:
   gates:
     runs-on: ubuntu-latest

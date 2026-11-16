@@ -293,6 +293,13 @@ const TRANSLATIONS = {
     bk_import_ok: "Progreso restaurado",
     bk_import_invalid: "El fichero no es una copia de seguridad válida de MyCampus",
     bk_import_confirm: "Esto reemplazará tu progreso actual por el del fichero. ¿Continuar?",
+    // Recuperación de contraseña (auditoría 2026-11-16, S3)
+    pw_reset_title: "Elige una nueva contraseña",
+    pw_reset_sub: "Has entrado con el enlace de recuperación. Escribe tu nueva contraseña para terminar.",
+    pw_reset_label: "Nueva contraseña",
+    pw_reset_submit: "Guardar contraseña",
+    pw_reset_ok: "Contraseña actualizada",
+    auth_err_same_password: "La nueva contraseña debe ser distinta de la anterior.",
   },
 
   en: {
@@ -585,6 +592,13 @@ const TRANSLATIONS = {
     bk_import_ok: "Progress restored",
     bk_import_invalid: "The file is not a valid MyCampus backup",
     bk_import_confirm: "This will replace your current progress with the file's. Continue?",
+    // Password recovery (audit 2026-11-16, S3)
+    pw_reset_title: "Choose a new password",
+    pw_reset_sub: "You signed in with the recovery link. Enter your new password to finish.",
+    pw_reset_label: "New password",
+    pw_reset_submit: "Save password",
+    pw_reset_ok: "Password updated",
+    auth_err_same_password: "The new password must be different from the old one.",
   }
 };
 

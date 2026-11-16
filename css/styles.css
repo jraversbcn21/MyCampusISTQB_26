@@ -2786,6 +2786,50 @@ body {
   filter: brightness(1.1);
 }
 
+/* ===== PASSWORD RESET MODAL (auditoría 2026-11-16, S3) =====
+   Reutiliza .avatar-modal-card/.avatar-modal-footer/.avatar-btn-cancel y
+   .btn-backup (--primary-dark, AA). Todo con prefijo de id: gana por
+   especificidad sea cual sea su posición respecto a los tiers móviles. */
+#pwreset-modal {
+  position: fixed;
+  inset: 0;
+  background: rgba(0,0,0,0.7);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  z-index: 5000;
+  padding: 16px;
+}
+#pwreset-modal .pwreset-card {
+  max-width: 440px;
+}
+#pwreset-modal h2 {
+  font-size: 1.25rem;
+  margin: 0;
+}
+#pwreset-modal .pwreset-label {
+  font-weight: 600;
+  color: var(--text2);
+}
+#pwreset-modal .pwreset-input {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 12px;
+  font-size: 1rem; /* 16px: evita el auto-zoom de iOS (N13) */
+  font-family: var(--font);
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+#pwreset-modal .pwreset-msg {
+  margin: 0;
+  color: var(--danger-text);
+}
+#pwreset-modal .avatar-btn-cancel {
+  min-height: 44px;
+}
+
 /* ===== OBJETIVOS TÁCTILES (I3, revisión UI 2026-07-14, ronda 2) =====
    El requisito de 44×44px aplica a punteros imprecisos: con pointer: coarse
    los targets crecen físicamente (expandir el hit-area invisible solaparía

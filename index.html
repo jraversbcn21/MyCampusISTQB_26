@@ -19,16 +19,25 @@
        fonts.googleapis.com en paralelo en vez de esperar a que ambos
        scripts bloqueantes terminen. -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;600&family=Manrope:wght@400;500;600;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet" />
+  <!-- Los .woff2 se sirven desde fonts.gstatic.com (CORS → crossorigin): sin
+       este preconnect el handshake con ese host esperaba a parsear el CSS de
+       fuentes (auditoría 2026-11-16, P3). Inter 300 retirado: ninguna regla lo usa. -->
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&family=Manrope:wght@400;500;600;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet" />
   <!-- Sentry va primero de los dos scripts síncronos: en cuanto carga, deja
        window.Sentry listo para que monitoring.js pueda inicializarlo. Ese
        init real ocurre más abajo en <body> (ver AGENTS.md "Script Load
        Order") — un error síncrono del propio <script> de supabase-js aquí
        en <head>, antes de ese init, no llegaría a capturarse. -->
-  <script src="https://browser.sentry-cdn.com/10.63.0/bundle.min.js"
+  <!-- defer (auditoría 2026-11-16, P1): los 13 scripts de la página son
+       diferidos — se descargan en paralelo con el parseo, ya no bloquean el
+       primer render de la landing y se EJECUTAN EN ORDEN DE DOCUMENTO antes de
+       DOMContentLoaded (que es lo que dispara Auth.init()). El orden de abajo
+       sigue siendo crítico; defer no lo relaja. -->
+  <script defer src="https://browser.sentry-cdn.com/10.63.0/bundle.min.js"
     integrity="sha384-DK4NLLOVDh6BGBXQ48eIAFQ6DET3Y3pPMh/1xZBluw9YlZC9d51bMNXIerBn9sQM"
     crossorigin="anonymous"></script>
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.110.0/dist/umd/supabase.js"
+  <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.110.0/dist/umd/supabase.js"
     integrity="sha384-3wY11tldQ5+yWqAvmTN4XtQvnjoTva0cV15O/O/O5NTtp0ivVopSzLOzsVXWZse9"
     crossorigin="anonymous"></script>
 </head>
@@ -661,23 +670,41 @@
     <div class="celebration-card" id="celebrationCard"></div>
   </div>
 
+  <!-- PASSWORD RESET MODAL (auditoría 2026-11-16, S3): lo abre Auth al volver
+       del enlace del email de recuperación (evento PASSWORD_RECOVERY o
+       type=recovery en el hash). Mismo patrón que #avatar-modal. -->
+  <div id="pwreset-modal" style="display:none" role="dialog" aria-modal="true" aria-labelledby="pwresetTitle">
+    <form class="avatar-modal-card pwreset-card" id="pwresetForm" novalidate>
+      <h2 id="pwresetTitle" data-i18n="pw_reset_title">Elige una nueva contraseña</h2>
+      <p class="avatar-modal-sub" data-i18n="pw_reset_sub">Has entrado con el enlace de recuperación. Escribe tu nueva contraseña para terminar.</p>
+      <label class="pwreset-label" for="pwresetInput" data-i18n="pw_reset_label">Nueva contraseña</label>
+      <input type="password" id="pwresetInput" class="pwreset-input" autocomplete="new-password" minlength="6">
+      <p class="pwreset-msg" id="pwresetMessage" style="display:none" role="alert"></p>
+      <div class="avatar-modal-footer">
+        <button type="button" class="avatar-btn-cancel" id="pwresetCancel" data-i18n="cancel">Cancelar</button>
+        <button type="submit" class="btn-backup" id="pwresetSubmit" data-i18n="pw_reset_submit">Guardar contraseña</button>
+      </div>
+    </form>
+  </div>
+
   </div><!-- end #app-container -->
 
-  <!-- SCRIPTS — ORDEN CRÍTICO, NO REORDENAR (ver AGENTS.md "Script Load Order").
-       Son <script> síncronos sin defer/async: cada uno debe poder ejecutarse
-       de arriba a abajo sin depender de que uno posterior ya haya cargado.
-       Auth._onAuthSuccess() valida los globals esperados y avisa con un
-       mensaje si alguno falta, en vez de romper en silencio más adelante. -->
-  <script src="js/config.js"></script>
-  <script src="js/monitoring.js"></script>
-  <script src="js/i18n.js"></script>
-  <script src="js/content.js"></script>
-  <script src="js/questions.js"></script>
-  <script src="js/gamification.js"></script>
-  <script src="js/app.js"></script>
-  <script src="js/onboarding.js"></script>
-  <script src="js/avatar.js"></script>
-  <script src="js/sync.js"></script>
-  <script src="js/auth.js"></script>
+  <!-- SCRIPTS — ORDEN CRÍTICO, NO REORDENAR (ver CLAUDE.md "Script Load Order").
+       Todos con defer (2026-11-16, P1): se ejecutan en orden de documento, de
+       arriba a abajo, tras los dos de <head> y antes de DOMContentLoaded. Cada
+       uno debe poder ejecutarse sin depender de que uno posterior ya haya
+       cargado. Nunca async (rompería el orden). Auth._onAuthSuccess() valida
+       los globals esperados y avisa con un mensaje si alguno falta. -->
+  <script defer src="js/config.js"></script>
+  <script defer src="js/monitoring.js"></script>
+  <script defer src="js/i18n.js"></script>
+  <script defer src="js/content.js"></script>
+  <script defer src="js/questions.js"></script>
+  <script defer src="js/gamification.js"></script>
+  <script defer src="js/app.js"></script>
+  <script defer src="js/onboarding.js"></script>
+  <script defer src="js/avatar.js"></script>
+  <script defer src="js/sync.js"></script>
+  <script defer src="js/auth.js"></script>
 </body>
 </html>

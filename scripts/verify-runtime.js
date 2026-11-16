@@ -79,6 +79,10 @@ function makeSupabaseMock(opts = {}) {
       onAuthStateChange(cb) { calls.authStateCb = cb; return { data: { subscription: {} } }; },
       getSession: async () => ({ data: { session: 'session' in opts ? opts.session : { access_token: 'tok-mock' } } }),
       signOut: async () => ({ error: null }),
+      updateUser: async (attrs) => {
+        calls.updateUser = attrs;
+        return { error: opts.updateUserError || null };
+      },
     },
     from(table) {
       const chain = {
@@ -132,13 +136,16 @@ function loadApp(opts = {}) {
   const win = {
     supabase: sb ? { createClient: () => sb } : undefined,
     Sentry: sentry,
-    location: { origin: 'http://localhost', pathname: '/', hash: '', href: 'http://localhost/' },
+    location: { origin: 'http://localhost', pathname: '/', hash: opts.hash || '', href: 'http://localhost/' },
     speechSynthesis: { cancel() {}, speak() {}, getVoices() { return []; }, speaking: false },
     innerWidth: 1280, innerHeight: 800,
     addEventListener() {},
   };
   const nav = opts.navigator || {};
-  const fetchMock = (url, init) => { calls.fetches.push({ url, init }); return Promise.resolve({ ok: true }); };
+  const fetchMock = (url, init) => {
+    calls.fetches.push({ url, init });
+    return Promise.resolve({ ok: opts.fetchOk !== false });
+  };
   const ret = `return {
     App: typeof App !== 'undefined' ? App : undefined,
     Auth: typeof Auth !== 'undefined' ? Auth : undefined,
@@ -2175,15 +2182,21 @@ const SAMPLE_Q = {
         actHtml.includes('&lt;img') && !actHtml.includes('<img src=x'));
 
       // Los campos numéricos (streak/examsCompleted/xp) también se interpolan en
-      // progressStatsBig — un backup puede traerlos como string con markup.
+      // progressStatsBig. Desde el saneado profundo (2026-11-16, N30) un backup
+      // con un streak no numérico se RECHAZA entero; el escape sigue como
+      // segunda barrera para estados que no vienen de un backup (nube/local).
       const ctx5 = loadApp();
+      ctx5.App.state = { xp: 1 };
       const evilNum = mkBackup({ state: { xp: 5, completedLessons: [], activityLog: [], examHistory: [],
         streak: '<img src=x onerror="window.__pwn2=1">', examsCompleted: 3 } });
-      ctx5.App._applyBackup(evilNum);
+      check('N29 xss: un backup con streak con markup se rechaza sin tocar el estado',
+        ctx5.App._applyBackup(evilNum) === false && ctx5.App.state.xp === 1);
+      ctx5.App.state = Object.assign(ctx5.App._defaultState(),
+        { streak: '<img src=x onerror="window.__pwn2=1">', examsCompleted: '<b>3</b>', xp: '<i>5</i>' });
       ctx5.App.renderProgress();
       const statsHtml = ctx5.document.getElementById('progressStatsBig').innerHTML;
-      check('N29 xss: streak/examsCompleted/xp de un backup malicioso llegan escapados a progressStatsBig',
-        statsHtml.includes('&lt;img') && !statsHtml.includes('<img src=x'));
+      check('N29 xss: streak/examsCompleted/xp con markup llegan escapados a progressStatsBig',
+        statsHtml.includes('&lt;img') && !statsHtml.includes('<img src=x') && !statsHtml.includes('<b>3</b>'));
 
       // Ventana de reconciliación de login (2026-08-16, fix del review final):
       // un import explícito durante la reconciliación no debe ser pisado por la
@@ -2202,6 +2215,178 @@ const SAMPLE_Q = {
       check('N29 race: sin import, _shouldApplyCloud conserva el comportamiento N22 (arranque limpio aplica la nube)',
         ctx7.Auth._shouldApplyCloud({ _updatedAt: 999 }, false, 0, 0) === true);
     }
+  }
+
+  /* ---- N30: auditoría de seguridad/rendimiento (2026-11-16) ---- */
+  {
+    const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+    const cssSrc = fs.readFileSync(path.join(ROOT, 'css', 'styles.css'), 'utf8');
+    const appSrc = fs.readFileSync(path.join(ROOT, 'js', 'app.js'), 'utf8');
+    const mkBackup = (stateOver) => JSON.stringify({
+      app: 'mycampus-istqb', version: 1, exportedAt: 'x',
+      state: Object.assign({ xp: 500, completedLessons: ['1.1'], activityLog: [], examHistory: [] }, stateOver),
+    });
+
+    // S2 — saneado profundo del backup
+    {
+      const ctx = loadApp();
+      ctx.window.CAMPUS_USER_ID = 'u1';
+      ctx.App.state = { xp: 1 };
+      const bad = [
+        { examHistory: [null] },
+        { examHistory: [{ score: 'x' }] },
+        { activityLog: [null] },
+        { xp: 500001 },
+        { xp: -1 },
+        { xp: NaN },
+        { completedLessons: [1] },
+        { streak: '3' },
+        { lastStudyDate: 5 },
+        { achievements: [{}] },
+        { chapterQuizPassed: [] },
+        { rankingName: 'x'.repeat(31) },
+      ];
+      const rejected = bad.filter(o => ctx.App._applyBackup(mkBackup(o)) === false);
+      check(`N30 S2: backups con entradas malformadas se rechazan enteros (${rejected.length}/${bad.length})`,
+        rejected.length === bad.length && ctx.App.state.xp === 1);
+
+      ctx.App._applyBackup(mkBackup({ completedLessons: ['1.1', '1.1', '1.2'], rankingOptIn: true,
+        rankingName: 'Ana', __proto_junk: '<x>', streak: 4 }));
+      const st = ctx.App.state;
+      check('N30 S2: el backup válido se normaliza (dedupe, lessonsCompleted coherente, claves ajenas fuera)',
+        st.xp === 500 && st.completedLessons.length === 2 && st.lessonsCompleted === 2 &&
+        st.streak === 4 && !('__proto_junk' in st) && Array.isArray(st.celebratedChapters));
+      check('N30 S2: rankingOptIn nunca se importa (consentimiento), rankingName sí',
+        st.rankingOptIn === false && st.rankingName === 'Ana');
+    }
+
+    // S2 — init() sobrevive a un estado corrupto y registra los listeners
+    {
+      const ctx = loadApp();
+      let threw = false;
+      try {
+        ctx.App.init(Object.assign(ctx.App.loadState(), { examHistory: [null], completedLessons: null }));
+      } catch (e) { threw = true; }
+      check('N30 S2: init() con estado corrupto no lanza', !threw);
+      check('N30 S2: init() con estado corrupto registra igualmente los listeners',
+        (ctx.document.getElementById('glossarySearch')._listeners['input'] || []).length === 1 &&
+        (ctx.document.getElementById('globalSearch')._listeners['input'] || []).length === 1);
+    }
+
+    // S1 — re-login con OTRA cuenta sin recargar
+    {
+      const ls = makeLocalStorage();
+      ls.setItem('mycampus_istqb_v1_uB', JSON.stringify({ xp: 10, completedLessons: [], examHistory: [],
+        activityLog: [], achievements: [], _updatedAt: 1000 }));
+      const sb = makeSupabaseMock({ singleResult: { data: { data: { xp: 700, completedLessons: [],
+        examHistory: [], activityLog: [], achievements: [], _updatedAt: 2000 } }, error: null } });
+      const ctx = loadApp({ supabase: sb, localStorage: ls });
+      ctx.App._initialized = true;
+      ctx.App.state = Object.assign(ctx.App.loadState(), { xp: 999, _updatedAt: Date.now() }); // cuenta A
+      ctx.window.CAMPUS_USER_ID = 'uA';
+      const p = ctx.Auth._onAuthSuccess({ id: 'uB', email: 'b@b.c', user_metadata: {} });
+      const xpDuringWindow = ctx.App.state.xp;
+      await p;
+      await new Promise(r => setTimeout(r, 20));
+      check('N30 S1: durante la ventana de red B ve SU copia local, nunca el estado de A',
+        xpDuringWindow === 10);
+      check('N30 S1: la nube de B gana a su copia local vieja (el sello de A ya no cuenta)',
+        ctx.App.state.xp === 700);
+      check('N30 S1: no se sube la copia local vieja de B ni el estado de A',
+        !sb._calls.upserts.some(u => u.table === 'user_progress' && u.data && (u.data.xp === 10 || u.data.xp === 999)));
+    }
+    {
+      const authSrc = fs.readFileSync(path.join(ROOT, 'js', 'auth.js'), 'utf8');
+      check('N30 S1: la rama re-login re-apunta AvatarSelector al usuario entrante',
+        /AvatarSelector\.setUser\(user\.id\)/.test(authSrc) &&
+        /setUser\(userId\) \{/.test(fs.readFileSync(path.join(ROOT, 'js', 'avatar.js'), 'utf8')));
+    }
+
+    // S1/S7 — SIGNED_OUT suelta la cuenta saliente
+    {
+      const sb = makeSupabaseMock({ session: null });
+      const ctx = loadApp({ supabase: sb });
+      await ctx.Auth.init();
+      ctx.window.CAMPUS_USER_ID = 'uA';
+      ctx.Sync._reconciled = true; ctx.Sync._dirty = true;
+      let fired = false;
+      ctx.Sync._saveTimer = setTimeout(() => { fired = true; }, 10);
+      ctx.App.examTimer = setInterval(() => {}, 1000);
+      ctx.Auth._importedInWindow = true;
+      await sb._calls.authStateCb('SIGNED_OUT', null);
+      await new Promise(r => setTimeout(r, 30));
+      check('N30 S1: SIGNED_OUT limpia CAMPUS_USER_ID, el push pendiente y el temporizador de examen',
+        ctx.window.CAMPUS_USER_ID === null && !fired && ctx.Sync._dirty === false &&
+        ctx.Sync._reconciled === false && ctx.App.examTimer === null && ctx.Auth._importedInWindow === false);
+    }
+
+    // S3 — recuperación de contraseña
+    {
+      check('N30 S3 markup: modal de nueva contraseña (dialog, input new-password)',
+        /id="pwreset-modal"[^>]*role="dialog"[^>]*aria-modal="true"/.test(html) &&
+        /<input type="password" id="pwresetInput"[^>]*autocomplete="new-password"/.test(html));
+      check('N30 S3 css: regla real #pwreset-modal .pwreset-input a 16px, antes de pointer:coarse',
+        /#pwreset-modal \.pwreset-input \{[^}]*font-size: 1rem/.test(cssSrc) &&
+        cssSrc.search(/#pwreset-modal \.pwreset-input \{/) < cssSrc.indexOf('@media (pointer: coarse)'));
+      const { TRANSLATIONS } = loadApp();
+      check('N30 S3 i18n: claves pw_reset_* en ES y EN',
+        ['pw_reset_title', 'pw_reset_sub', 'pw_reset_label', 'pw_reset_submit', 'pw_reset_ok']
+          .every(k => typeof TRANSLATIONS.es[k] === 'string' && typeof TRANSLATIONS.en[k] === 'string'));
+
+      const plain = loadApp();
+      const rec = loadApp({ hash: '#access_token=t&expires_in=3600&type=recovery' });
+      check('N30 S3: type=recovery en el hash se detecta antes de que supabase-js lo consuma',
+        rec.Auth._recoveryPending === true && plain.Auth._recoveryPending === false);
+
+      const sb = makeSupabaseMock({ session: null });
+      const ctx = loadApp({ supabase: sb });
+      await ctx.Auth.init();
+      ctx.App._initialized = true;
+      await sb._calls.authStateCb('PASSWORD_RECOVERY', { user: { id: 'u1' } });
+      const modal = ctx.document.getElementById('pwreset-modal');
+      check('N30 S3: el evento PASSWORD_RECOVERY con la app montada abre el modal',
+        modal.style.display === 'flex' && ctx.Auth._recoveryPending === true);
+      ctx.document.getElementById('pwresetInput').value = 'nueva-clave-123';
+      await ctx.Auth._submitPasswordReset();
+      check('N30 S3: guardar llama a auth.updateUser con la nueva contraseña y cierra el modal',
+        sb._calls.updateUser && sb._calls.updateUser.password === 'nueva-clave-123' &&
+        modal.style.display === 'none' && ctx.Auth._recoveryPending === false);
+
+      const sbErr = makeSupabaseMock({ session: null,
+        updateUserError: { message: 'Password should be at least 6 characters' } });
+      const ctxE = loadApp({ supabase: sbErr });
+      await ctxE.Auth.init();
+      ctxE.Auth._openPasswordReset();
+      ctxE.document.getElementById('pwresetInput').value = '123';
+      await ctxE.Auth._submitPasswordReset();
+      check('N30 S3: un error de updateUser se muestra y el modal sigue abierto',
+        ctxE.document.getElementById('pwreset-modal').style.display === 'flex' &&
+        ctxE.document.getElementById('pwresetMessage').textContent.length > 0);
+    }
+
+    // S4 — keepalive solo confirma con 2xx
+    {
+      const ctx = loadApp({ fetchOk: false });
+      ctx.Sync._dirty = true;
+      await ctx.Sync._pushKeepalive('u1', { xp: 1 });
+      const ctxOk = loadApp();
+      ctxOk.Sync._dirty = true;
+      await ctxOk.Sync._pushKeepalive('u1', { xp: 1 });
+      check('N30 S4: un keepalive con respuesta no-2xx deja _dirty=true; con 2xx lo limpia',
+        ctx.Sync._dirty === true && ctxOk.Sync._dirty === false);
+    }
+
+    // S5 — temporizador de examen contra reloj real
+    check('N30 S5: el temporizador de examen calcula contra un deadline, no decrementa ticks',
+      /deadline - Date\.now\(\)/.test(appSrc) && !/this\.examTimeLeft--/.test(appSrc));
+
+    // P1 — scripts diferidos (orden intacto, no bloquean el primer render)
+    const scriptTags = [...html.matchAll(/<script\b[^>]*\bsrc="([^"]+)"[^>]*>/g)];
+    check(`N30 P1: los ${scriptTags.length} <script src> llevan defer`,
+      scriptTags.length === 13 && scriptTags.every(m => /\sdefer\b/.test(m[0])));
+    const order = scriptTags.map(m => m[1]).filter(s => s.startsWith('js/')).map(s => s.slice(3));
+    check('N30 P1: el orden de los scripts locales sigue siendo el de ORDER',
+      JSON.stringify(order) === JSON.stringify(ORDER));
   }
 
   /* ---- N5 + P5: chequeos estáticos de i18n ---- */
