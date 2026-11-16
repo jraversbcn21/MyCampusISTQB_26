@@ -2411,9 +2411,13 @@ const SAMPLE_Q = {
       ctx.document.getElementById('authName').value = name || '';
     };
 
+    check('N31 config: config.js trae una site key de Turnstile con formato válido (0x…)',
+      /const TURNSTILE_SITE_KEY = '0x[0-9A-Za-z_-]{10,}';/.test(fs.readFileSync(path.join(ROOT, 'js', 'config.js'), 'utf8')));
+
     // Sin site key: nada de Cloudflare (ni para el visitante de la landing)
     {
       const ctx = loadApp({ supabase: makeSupabaseMock({ session: null }) });
+      ctx.Auth._captchaSiteKey = '';
       await ctx.Auth.init();
       check('N31 sin site key: no se inyecta el script de Turnstile y el login va sin captchaToken',
         scripts(ctx).length === 0 && ctx.Auth._captchaState === 'off');

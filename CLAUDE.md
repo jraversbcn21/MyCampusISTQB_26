@@ -41,10 +41,10 @@ Live in production at **https://mycampusistqb.vercel.app** (soft launch 2026-07-
   (`git reflog expire --expire-unreachable=now --all` + `git gc --prune=now`; `.git` 15 MB → 1.1 MB,
   0 dangling, verified). A force-push and a local `gc` cannot purge server-side unreachable
   objects — only GitHub Support can. **The Support ticket was SENT on 2026-08-16** (Repositories →
-  repository functions/Data); awaiting their response. When they confirm, run
-  `bash scripts/verify-prod.sh` (its GitHub-blob section flips from WARN to OK) and update this
-  entry plus `docs/2026-08-15-github-unreachable-pdf-blobs.md` (the full write-up, which never
-  contains the SHAs — they are recomputed with `git hash-object`).
+  repository functions/Data). **RESOLVED — verified 2026-11-16:** `bash scripts/verify-prod.sh`
+  reports all three blobs as purged (`GET .../git/blobs/<sha>` → 404). Full write-up:
+  `docs/2026-08-15-github-unreachable-pdf-blobs.md` (never contains the SHAs — they are
+  recomputed with `git hash-object`).
 - **Lesson for any future audit: a clean `git status` and `local == origin/master` prove nothing
   about a history purge.** The two checks that actually work are
   `git cat-file --batch-all-objects --batch-check='%(objecttype) %(objectsize)' | awk '$1=="blob" && $2>1000000'`
@@ -82,7 +82,8 @@ Live at **https://mycampusistqb.vercel.app** — Vercel project `mycampusistqb` 
   third-party service, so the same-commit policy rule (see Privacy Policy below) applies.
 - **`vercel.json` (2026-11-16) sets the security headers** on every route: a CSP plus
   `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy`, `Permissions-Policy`. **Load-bearing for any
-  new third party:** the CSP allowlists exact origins — supabase-js and Sentry by their **pinned
+  new third party:** the CSP allowlists exact origins — Cloudflare Turnstile
+  (`challenges.cloudflare.com`, script-src + frame-src), supabase-js and Sentry by their **pinned
   version path** (`.../supabase-js@2.110.0/`, `.../10.63.0/`), Google Fonts, the project's Supabase
   host (https + wss) and the Sentry ingest host. **Bumping a CDN version, adding a CDN/font/API or
   changing Supabase project means updating the CSP in the same commit** (and `privacy.html` if it is
@@ -371,7 +372,7 @@ como red de seguridad complementaria a la reconciliación automática, no un sus
 - Default language is Spanish (`i18n.lang = 'es'`) — but since the 2026-07-25 landing,
   **first visit with no saved preference follows `navigator.language`** (non-`es*` browser →
   EN); a saved preference always wins. `privacy.html` replicates the same fallback inline.
-- Translations live in `TRANSLATIONS` in `js/i18n.js` — **264 keys**, all ES/EN paired, enforced by
+- Translations live in `TRANSLATIONS` in `js/i18n.js` — **268 keys**, all ES/EN paired, enforced by
   `scripts/verify-runtime.js` (parity, no used-but-undefined keys, no known hardcoded-language
   residues). The count grew over time: 160 after the 2026-07-04 remediation → 165 (2026-07-08 global
   search `gs_*`) → 170 (2026-07-14 a11y `data-i18n-aria` keys + `goto_question_aria`) → 174/175
@@ -380,7 +381,8 @@ como red de seguridad complementaria a la reconciliación automática, no un sus
   celebración de módulo/diploma) → 231 (2026-07-25 landing pública, claves `lp_*` + the public-landing
   section further below) → 250 (2026-08-06 ranking global por XP, `nav_ranking` + claves `rk_*` — see
   the Ranking section further below) → 258 (2026-08-16 backup, claves `bk_*`) → 264 (2026-11-16
-  auditoría, `pw_reset_*` + `auth_err_same_password`).
+  auditoría, `pw_reset_*` + `auth_err_same_password`) → 268 (2026-11-16 Turnstile, `auth_captcha_*`
+  + `auth_err_captcha`/`auth_err_weak_password`).
 - `i18n.restore()` reads the saved language from localStorage (falling back to
   `navigator.language` on first visit, see above) and applies it; `i18n.setLang(lang)`
   sets + persists + applies. `Auth.init()` calls `restore()` before the login screen ever paints
@@ -1588,8 +1590,53 @@ Gate: familia **N30** en `verify-runtime.js` (prueba negativa hecha: los checks 
   pulsación) son imperceptibles con el tamaño actual. Quedan anotados en el informe.
 
 **Pendiente del dueño (dashboard, no código):**
-- **V1:** captcha (Turnstile) y protección de contraseñas filtradas siguen apagados, y la condición
-  "lanzamiento público" ya parece cumplida.
+- **V1:** cliente hecho el mismo día (ver "Captcha Cloudflare Turnstile" abajo). Falta que el
+  dueño active, en Supabase → Attack Protection, el captcha (con la secret key) y la protección
+  de contraseñas filtradas.
 - **V2:** comprobar si `user_progress.data` tiene tope de tamaño. Si no lo tiene, cualquier cuenta
   puede escribir blobs grandes vía REST. SQL propuesto en el informe.
-- **V5:** ticket de GitHub por los blobs de PDFs (ver Repository).
+- **V5:** ✅ resuelto. GitHub purgó los blobs de los PDFs (ver Repository).
+
+## Captcha Cloudflare Turnstile + contraseñas filtradas (2026-11-16)
+
+Reabre la Parte B2 del plan `docs/superpowers/plans/2026-07-04-monitoring-and-signup-abuse.md`:
+la condición "lanzamiento público" se cumplió (repo compartido en Reddit). Integración nativa de
+Supabase. Gate: familia **N31** en `verify-runtime.js`.
+
+- **Site key en `js/config.js`** (`TURNSTILE_SITE_KEY`, pública por diseño, como la anon key).
+  El widget de Cloudflare se llama "MyCampus ISTQB", en modo Managed y con hostname
+  `mycampusistqb.vercel.app`. **La secret key vive solo en Supabase** (Auth → Attack
+  Protection), nunca en el repo. Con la clave vacía, el captcha queda desactivado en el cliente.
+- **Carga diferida y acotada:** `Auth._loadCaptcha()` inyecta
+  `challenges.cloudflare.com/turnstile/v0/api.js?render=explicit` desde `_showAuthScreen()`. Solo
+  lo descarga quien ve la pantalla de acceso; un usuario con sesión nunca toca Cloudflare.
+  **No está en `index.html`**, así que no entra en la cadena de `defer` (N30 P1 sigue con 13
+  scripts). No tiene SRI posible porque el script es dinámico; es una excepción documentada en el
+  plan B2.
+- **Widget:** render explícito en `#authCaptcha`, dentro del `<form>` y antes del submit. Usa el
+  tema `dark`, porque la landing es dark-only, y el idioma `i18n.lang`.
+  - **Tamaño:** `compact` si el formulario mide menos de 300px (móvil de 320px); si no, `normal`.
+  - **Trampa ya pisada:** el ancho se mide en el **formulario**, no en el contenedor. Vacío, el
+    contenedor está en `display:none` (`.auth-captcha:empty`), mide 0 y el widget desbordaba la
+    tarjeta en 320px.
+- **Token de un solo uso:** viaja en `options.captchaToken` en `signInWithPassword`, `signUp` y
+  `resetPasswordForEmail`, y `_resetCaptcha()` se ejecuta tras cada intento, salga bien o mal.
+  - Google OAuth y `updateUser` (el modal de contraseña nueva) no lo necesitan.
+  - Con el widget pintado y sin resolver, el envío se frena en cliente con el aviso
+    `auth_captcha_required`.
+- **Degradación:** si un bloqueador impide cargar el script, el estado pasa a `failed` y aparece
+  un aviso que ofrece entrar con Google. El envío **no** se bloquea en cliente: decide el servidor.
+  Con el captcha activo en Supabase, el email no funciona sin widget. Es un trade-off asumido;
+  Google sigue disponible.
+- **Errores traducidos:** el captcha fallido o caducado da `auth_err_captcha`. La contraseña
+  filtrada (HaveIBeenPwned, "known to be weak") da `auth_err_weak_password`, y aplica también en
+  el modal de recuperación.
+- **CSP:** `challenges.cloudflare.com` está en `script-src` y en `frame-src` (el widget es un
+  iframe). Verificado en Chromium real con la clave de prueba `1x00000000000000000000AA`:
+  cero violaciones, el token llega en el cuerpo de `/auth/v1/token`, y no hay desborde a
+  320/375/1195px.
+- **`privacy.html`:** Cloudflare Turnstile figura como encargado del tratamiento (ES/EN), con la
+  fecha actualizada al 16-11-2026.
+- **ORDEN DE ACTIVACIÓN (B2.1), no invertir:** primero se despliega el cliente con la site key y
+  después se activa el captcha en Supabase. Al revés, nadie puede entrar con email. Para
+  desactivarlo en una emergencia: apagar el captcha en Supabase. No hace falta tocar código.

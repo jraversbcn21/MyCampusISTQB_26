@@ -34,13 +34,14 @@ Detalles de los arreglos y restricciones de edición: sección "Auditoría de se
 ## Por validar / pendiente del dueño
 
 - **V1. Captcha y protección de contraseñas filtradas apagados**, con el lanzamiento ya público
-  (enlace compartido en Reddit). Pasos:
-  - Supabase → Authentication → Attack Protection: activar CAPTCHA (Turnstile).
-  - En la misma pantalla, activar la protección de contraseñas filtradas. Según la documentación de
-    Supabase puede requerir plan de pago: confirmar en el panel.
-  - Turnstile también necesita cambios de código y de CSP (`challenges.cloudflare.com` en
-    `script-src`/`frame-src`), declararlo en `privacy.html` y releer el aviso de orden de despliegue
-    del plan B2 (`docs/superpowers/plans/2026-07-04-monitoring-and-signup-abuse.md`).
+  (enlace compartido en Reddit). **Cliente hecho el 2026-11-16** (commit `9a1c885` más la site key):
+  widget Turnstile, `captchaToken` en los tres flujos de email, CSP y `privacy.html`. Detalle en
+  `CLAUDE.md`, sección "Captcha Cloudflare Turnstile". Falta la parte del dashboard, **después**
+  de que el cliente esté en producción:
+  - Supabase → Authentication → Attack Protection → Enable CAPTCHA protection: proveedor
+    Turnstile y la secret key de Cloudflare.
+  - En la misma pantalla, "Prevent use of leaked passwords". Según la documentación de Supabase
+    puede requerir plan de pago: confirmar en el panel.
 - **V2. Sin tope de tamaño visible para `user_progress.data`.** Cualquier cuenta puede hacer
   `upsert` vía REST con un blob arbitrario (RLS limita *a quién* se escribe, no *cuánto*). En el
   SQL editor:
@@ -61,8 +62,9 @@ Detalles de los arreglos y restricciones de edición: sección "Auditoría de se
   dispara la violación.
 - **V4. CI sin `permissions:`:** ✅ hecho (`contents: read`). Las acciones siguen fijadas por tag,
   no por SHA. Es un riesgo aceptado, porque el workflow no tiene secretos ni permisos de escritura.
-- **V5. Blobs de PDFs en GitHub:** el ticket a Support se envió el 2026-08-16. Está pendiente de
-  respuesta; ver `CLAUDE.md`, sección Repository.
+- **V5. Blobs de PDFs en GitHub:** ✅ resuelto. El ticket a Support se envió el 2026-08-16, y el
+  2026-11-16 `scripts/verify-prod.sh` confirmó que los tres blobs devuelven 404 en la API de
+  GitHub.
 
 ## Rendimiento
 

@@ -16,6 +16,6 @@ const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBh
 // en el cliente (no se carga nada de Cloudflare). ORDEN DE DESPLIEGUE: rellenar
 // y desplegar esto ANTES de activar el captcha en Supabase, o nadie podrá
 // entrar con email (plan B2.1).
-const TURNSTILE_SITE_KEY = '';
+const TURNSTILE_SITE_KEY = '0x4AAAAAAGC-gFg-0WF_T3We';
 
 const SENTRY_DSN ='https://bd59c56d12263542a880500dc7212a2f@o4511694488272896.ingest.de.sentry.io/4511694507016272';
