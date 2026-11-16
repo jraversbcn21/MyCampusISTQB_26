@@ -906,7 +906,9 @@ Both items from the 2026-07-04 conversation resolved. Plan:
   the launch becomes public/announced** — it needs a Cloudflare account and re-reading B2's
   deployment-order warning in the plan doc first. **2026-11-16: that condition now looks met** —
   the repo link was shared publicly on Reddit (see Repository) — so the 2026-11-16 audit (V1) flags
-  Turnstile + leaked-password protection as a pending owner decision, not a closed item.
+  Turnstile + leaked-password protection as a pending owner decision. **Same day: Turnstile is
+  live and enforced; leaked-password protection is unavailable on the free plan** (see the
+  Turnstile section at the end).
 
 ## UI/UX Remediation — ui-ux-pro-max Review (2026-07-14 + round 2 2026-07-15)
 
@@ -1590,9 +1592,9 @@ Gate: familia **N30** en `verify-runtime.js` (prueba negativa hecha: los checks 
   pulsación) son imperceptibles con el tamaño actual. Quedan anotados en el informe.
 
 **Pendiente del dueño (dashboard, no código):**
-- **V1:** cliente hecho el mismo día (ver "Captcha Cloudflare Turnstile" abajo). Falta que el
-  dueño active, en Supabase → Attack Protection, el captcha (con la secret key) y la protección
-  de contraseñas filtradas.
+- **V1:** ✅ captcha **activo en producción** desde el 2026-11-16 (ver "Captcha Cloudflare
+  Turnstile" abajo). La protección de contraseñas filtradas **no está disponible**: Supabase la
+  reserva al plan Pro y el proyecto está en el gratuito. Queda inactiva.
 - **V2:** comprobar si `user_progress.data` tiene tope de tamaño. Si no lo tiene, cualquier cuenta
   puede escribir blobs grandes vía REST. SQL propuesto en el informe.
 - **V5:** ✅ resuelto. GitHub purgó los blobs de los PDFs (ver Repository).
@@ -1640,3 +1642,20 @@ Supabase. Gate: familia **N31** en `verify-runtime.js`.
 - **ORDEN DE ACTIVACIÓN (B2.1), no invertir:** primero se despliega el cliente con la site key y
   después se activa el captcha en Supabase. Al revés, nadie puede entrar con email. Para
   desactivarlo en una emergencia: apagar el captcha en Supabase. No hace falta tocar código.
+- **Estado (2026-11-16):** hecho en ese orden. El cliente se desplegó y se comprobó en producción
+  con la clave real: el widget se pinta y Cloudflare acepta el hostname. Después Jorge activó el
+  captcha en Supabase.
+  - **Comprobación del enforcement:** un `POST /auth/v1/token?grant_type=password` con
+    credenciales inventadas responde `400 captcha_failed`. Sin token da "no captcha_token
+    found"; con un token falso, "invalid-input-response". Es decir, el captcha corta antes de
+    mirar la contraseña.
+  - En Chromium automatizado Cloudflare pide la casilla "Verifique que es un ser humano"; es lo
+    esperado con un bot.
+  - Las violaciones de CSP que salen en consola con el widget son de la CSP **interna del iframe
+    de Cloudflare** (hosts `*.challenges.cloudflare.com`, sonda `data:`). No son de la nuestra:
+    no "arreglarlas" tocando `vercel.json`.
+- **Contraseñas filtradas: NO activas.** "Prevent use of leaked passwords" es solo del plan Pro y
+  el proyecto está en el gratuito. El mapeo `auth_err_weak_password` queda en el código sin
+  efecto. Alternativa gratuita aún no aplicada (decisión del dueño): en Supabase → Auth → Email,
+  subir la longitud mínima y exigir tipos de caracteres. Si se activa, mapear el mensaje
+  "Password should contain at least one character of each…" en `_getErrorMessage`.

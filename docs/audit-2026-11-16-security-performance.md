@@ -36,12 +36,12 @@ Detalles de los arreglos y restricciones de edición: sección "Auditoría de se
 - **V1. Captcha y protección de contraseñas filtradas apagados**, con el lanzamiento ya público
   (enlace compartido en Reddit). **Cliente hecho el 2026-11-16** (commit `9a1c885` más la site key):
   widget Turnstile, `captchaToken` en los tres flujos de email, CSP y `privacy.html`. Detalle en
-  `CLAUDE.md`, sección "Captcha Cloudflare Turnstile". Falta la parte del dashboard, **después**
-  de que el cliente esté en producción:
-  - Supabase → Authentication → Attack Protection → Enable CAPTCHA protection: proveedor
-    Turnstile y la secret key de Cloudflare.
-  - En la misma pantalla, "Prevent use of leaked passwords". Según la documentación de Supabase
-    puede requerir plan de pago: confirmar en el panel.
+  `CLAUDE.md`, sección "Captcha Cloudflare Turnstile".
+  - ✅ **Captcha activo en producción** (2026-11-16). Se desplegó primero el cliente y después se
+    activó en Supabase. Comprobado: un login sin token responde `400 captcha_failed`.
+  - ❌ **Contraseñas filtradas:** no disponible, es solo del plan Pro y el proyecto está en el
+    gratuito. Alternativa gratuita pendiente de decidir: longitud mínima y tipos de caracteres
+    en Supabase → Auth → Email.
 - **V2. Sin tope de tamaño visible para `user_progress.data`.** Cualquier cuenta puede hacer
   `upsert` vía REST con un blob arbitrario (RLS limita *a quién* se escribe, no *cuánto*). En el
   SQL editor:
