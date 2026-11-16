@@ -123,6 +123,9 @@
             <label for="authPassword" class="sr-only" data-i18n="auth_password_label">Contraseña</label>
             <input type="password" id="authPassword" name="password" placeholder="Contraseña" data-i18n-placeholder="auth_password_placeholder" autocomplete="new-password" required />
           </div>
+          <!-- Captcha Turnstile (2026-11-16): lo rellena Auth._loadCaptcha() solo si
+               TURNSTILE_SITE_KEY está configurada; vacío y sin altura si no. -->
+          <div class="auth-captcha" id="authCaptcha"></div>
           <button type="submit" class="auth-btn-primary" id="authSubmit">Crear cuenta</button>
         </form>
 

@@ -30,6 +30,12 @@ const Auth = {
   // Entrada vía enlace de recuperación: al terminar el login se pide la nueva
   // contraseña (S3). La activa el hash de la URL o el evento PASSWORD_RECOVERY.
   _recoveryPending: _RECOVERY_FROM_URL,
+  // Captcha Cloudflare Turnstile (2026-11-16). Sin site key no se carga nada.
+  // Estados: 'off' (sin cargar) → 'loading' → 'ready' (widget pintado) | 'failed'.
+  _captchaSiteKey: (typeof TURNSTILE_SITE_KEY !== 'undefined' && TURNSTILE_SITE_KEY) ? TURNSTILE_SITE_KEY : '',
+  _captchaState: 'off',
+  _captchaToken: null,
+  _captchaWidgetId: null,
 
   /* ===== INIT ===== */
   async init() {
@@ -115,12 +121,13 @@ const Auth = {
 
   /* ===== AUTH ACTIONS ===== */
   async signInEmail(email, password) {
-    const { error } = await supabaseClient.auth.signInWithPassword({ email, password });
+    const { error } = await supabaseClient.auth.signInWithPassword(
+      { email, password, options: this._captchaOptions() });
     if (error) throw error;
   },
 
   async signUpEmail(email, password, name) {
-    const options = name ? { data: { full_name: name } } : {};
+    const options = Object.assign(name ? { data: { full_name: name } } : {}, this._captchaOptions());
     const { data, error } = await supabaseClient.auth.signUp({ email, password, options });
     if (error) throw error;
     if (data.user && !data.session) return 'confirm';
@@ -154,9 +161,80 @@ const Auth = {
     } catch (e) {}
   },
 
+  /* ===== CAPTCHA (Cloudflare Turnstile, 2026-11-16) =====
+     El script se inyecta SOLO al mostrar la pantalla de acceso y solo si hay
+     site key: un usuario con sesión nunca descarga nada de Cloudflare. Render
+     explícito; el token es de un solo uso → se resetea tras cada intento.
+     Google OAuth no pasa por aquí (Google aplica su propio anti-abuso). */
+  _loadCaptcha() {
+    if (!this._captchaSiteKey || this._captchaState !== 'off') return;
+    this._captchaState = 'loading';
+    if (window.turnstile) { this._renderCaptcha(); return; }
+    const s = document.createElement('script');
+    s.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+    s.async = true;
+    // load solo dispara tras ejecutar el script → window.turnstile ya existe.
+    s.addEventListener('load', () => this._renderCaptcha());
+    s.addEventListener('error', () => this._captchaFailed());
+    (document.head || document.body).appendChild(s);
+  },
+
+  _renderCaptcha() {
+    const el = document.getElementById('authCaptcha');
+    if (!window.turnstile || !el) { this._captchaFailed(); return; }
+    try {
+      // 'normal' mide 300px fijos; en tarjetas más estrechas (móvil de 320px)
+      // 'compact' (150px) evita desbordar. Se mide el FORMULARIO, no el
+      // contenedor: vacío está en display:none y su ancho es 0.
+      const host = el.parentElement || el;
+      const w = host.clientWidth;
+      const narrow = typeof w === 'number' && w > 0 && w < 300;
+      this._captchaWidgetId = window.turnstile.render(el, {
+        sitekey: this._captchaSiteKey,
+        theme: 'dark', // la landing es dark-only (tokens --lp-*)
+        size: narrow ? 'compact' : 'normal',
+        language: (typeof i18n !== 'undefined' && i18n.lang) || 'auto',
+        callback: (token) => { this._captchaToken = token; },
+        'expired-callback': () => { this._captchaToken = null; },
+        'error-callback': () => { this._captchaToken = null; },
+      });
+      this._captchaState = 'ready';
+    } catch (e) {
+      this._captchaFailed();
+    }
+  },
+
+  // Sin el widget no se bloquea el envío en cliente: si el captcha está activo
+  // en Supabase, el servidor rechazará y _getErrorMessage lo explica; si aún no
+  // lo está, el login sigue funcionando. El aviso dice cómo salir (Google).
+  _captchaFailed() {
+    this._captchaState = 'failed';
+    const msg = typeof i18n !== 'undefined'
+      ? i18n.t('auth_captcha_load_failed')
+      : 'No se pudo cargar la verificación anti-bots. Desactiva el bloqueador o usa Google.';
+    this._showMessage(msg, 'error');
+  },
+
+  _captchaOptions() {
+    return this._captchaToken ? { captchaToken: this._captchaToken } : {};
+  },
+
+  // Widget pintado pero sin resolver: el servidor lo rechazaría seguro.
+  _captchaMissing() {
+    return this._captchaState === 'ready' && !this._captchaToken;
+  },
+
+  _resetCaptcha() {
+    this._captchaToken = null;
+    if (this._captchaWidgetId !== null && window.turnstile && typeof window.turnstile.reset === 'function') {
+      try { window.turnstile.reset(this._captchaWidgetId); } catch (e) {}
+    }
+  },
+
   _showAuthScreen() {
     document.getElementById('auth-screen').style.display = 'block';
     document.getElementById('app-container').style.display = 'none';
+    this._loadCaptcha();
     // F1 (review final 2026-07-25): tras logout/expiración el scroll queda a
     // media página (heredado de la vista anterior) y la tarjeta de acceso
     // fuera de vista. Mismo patrón de guard que advanceLesson en js/app.js.
@@ -470,6 +548,10 @@ const Auth = {
       const password = document.getElementById('authPassword').value;
       const name = document.getElementById('authName').value.trim();
       if (!email || !password) return;
+      if (this._captchaMissing()) {
+        this._showMessage(i18n.t('auth_captcha_required'), 'error');
+        return;
+      }
 
       this._hideMessage();
       this._setLoading(true);
@@ -488,6 +570,8 @@ const Auth = {
       } catch (err) {
         this._showMessage(this._getErrorMessage(err.message), 'error');
         this._setLoading(false);
+      } finally {
+        this._resetCaptcha(); // token de un solo uso (éxito o fallo)
       }
     });
 
@@ -536,10 +620,15 @@ const Auth = {
         this._showMessage(i18n.t('auth_enter_email_first'), 'error');
         return;
       }
+      if (this._captchaMissing()) {
+        this._showMessage(i18n.t('auth_captcha_required'), 'error');
+        return;
+      }
       // URL limpia (sin hash/query), igual que el redirect de Google OAuth.
-      const { error } = await supabaseClient.auth.resetPasswordForEmail(email, {
+      const { error } = await supabaseClient.auth.resetPasswordForEmail(email, Object.assign({
         redirectTo: window.location.origin + window.location.pathname
-      });
+      }, this._captchaOptions()));
+      this._resetCaptcha();
       if (error) {
         this._showMessage(this._getErrorMessage(error.message), 'error');
       } else {
@@ -557,6 +646,9 @@ const Auth = {
     if (msg.includes('Unable to validate email')) return i18n.t('auth_err_invalid_email');
     if (msg.includes('rate limit')) return i18n.t('auth_err_rate_limit');
     if (msg.includes('should be different from the old password')) return i18n.t('auth_err_same_password');
+    // Protección de contraseñas filtradas (HaveIBeenPwned) activada en Supabase.
+    if (/known to be weak|easy to guess|pwned/i.test(msg)) return i18n.t('auth_err_weak_password');
+    if (/captcha/i.test(msg)) return i18n.t('auth_err_captcha');
     return msg;
   }
 };

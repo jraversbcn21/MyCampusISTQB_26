@@ -300,6 +300,11 @@ const TRANSLATIONS = {
     pw_reset_submit: "Guardar contraseña",
     pw_reset_ok: "Contraseña actualizada",
     auth_err_same_password: "La nueva contraseña debe ser distinta de la anterior.",
+    // Captcha Turnstile + contraseñas filtradas (2026-11-16)
+    auth_captcha_required: "Completa la verificación anti-bots antes de continuar.",
+    auth_captcha_load_failed: "No se pudo cargar la verificación anti-bots. Desactiva el bloqueador de contenido y recarga, o entra con Google.",
+    auth_err_captcha: "La verificación anti-bots falló o caducó. Vuelve a intentarlo.",
+    auth_err_weak_password: "Esa contraseña aparece en filtraciones públicas de datos. Elige otra distinta.",
   },
 
   en: {
@@ -599,6 +604,11 @@ const TRANSLATIONS = {
     pw_reset_submit: "Save password",
     pw_reset_ok: "Password updated",
     auth_err_same_password: "The new password must be different from the old one.",
+    // Turnstile captcha + leaked passwords (2026-11-16)
+    auth_captcha_required: "Please complete the anti-bot check before continuing.",
+    auth_captcha_load_failed: "The anti-bot check could not load. Disable your content blocker and reload, or sign in with Google.",
+    auth_err_captcha: "The anti-bot check failed or expired. Please try again.",
+    auth_err_weak_password: "That password appears in public data breaches. Please choose a different one.",
   }
 };
 

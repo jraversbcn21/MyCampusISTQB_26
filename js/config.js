@@ -10,4 +10,12 @@ const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBh
 
 // DSN de Sentry (monitoreo de errores). Es público por diseño, misma
 // categoría que la anon key de arriba: sentry.io/settings → Projects → Client Keys.
-const SENTRY_DSN = 'https://bd59c56d12263542a880500dc7212a2f@o4511694488272896.ingest.de.sentry.io/4511694507016272';
+// Site key de Cloudflare Turnstile (captcha del login/registro/reset). Pública
+// por diseño, igual que la anon key; la SECRET key va solo al dashboard de
+// Supabase (Auth → Attack Protection), nunca aquí. Vacía = captcha desactivado
+// en el cliente (no se carga nada de Cloudflare). ORDEN DE DESPLIEGUE: rellenar
+// y desplegar esto ANTES de activar el captcha en Supabase, o nadie podrá
+// entrar con email (plan B2.1).
+const TURNSTILE_SITE_KEY = '';
+
+const SENTRY_DSN ='https://bd59c56d12263542a880500dc7212a2f@o4511694488272896.ingest.de.sentry.io/4511694507016272';

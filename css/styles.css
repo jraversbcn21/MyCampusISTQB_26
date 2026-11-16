@@ -1806,6 +1806,14 @@ body {
 }
 .auth-field input::placeholder { color: var(--lp-text-faint); }
 .auth-field input:focus { border-color: var(--lp-accent); }
+/* Widget Turnstile (2026-11-16): sin site key queda vacío y no ocupa hueco
+   (el gap del flex no cuenta un elemento con display:none). */
+.auth-captcha {
+  display: flex;
+  justify-content: center;
+  max-width: 100%;
+}
+.auth-captcha:empty { display: none; }
 
 .auth-btn-primary {
   min-height: 44px;

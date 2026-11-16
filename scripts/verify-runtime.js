@@ -79,6 +79,9 @@ function makeSupabaseMock(opts = {}) {
       onAuthStateChange(cb) { calls.authStateCb = cb; return { data: { subscription: {} } }; },
       getSession: async () => ({ data: { session: 'session' in opts ? opts.session : { access_token: 'tok-mock' } } }),
       signOut: async () => ({ error: null }),
+      signInWithPassword: async (creds) => { calls.signIn = creds; return { error: null }; },
+      signUp: async (creds) => { calls.signUp = creds; return { data: { user: {}, session: null }, error: null }; },
+      resetPasswordForEmail: async (email, o) => { calls.resetPw = { email, o }; return { error: null }; },
       updateUser: async (attrs) => {
         calls.updateUser = attrs;
         return { error: opts.updateUserError || null };
@@ -2387,6 +2390,141 @@ const SAMPLE_Q = {
     const order = scriptTags.map(m => m[1]).filter(s => s.startsWith('js/')).map(s => s.slice(3));
     check('N30 P1: el orden de los scripts locales sigue siendo el de ORDER',
       JSON.stringify(order) === JSON.stringify(ORDER));
+  }
+
+  /* ---- N31: captcha Cloudflare Turnstile + contraseñas filtradas (2026-11-16) ---- */
+  {
+    const KEY = '0x4AAAA-test-key';
+    const mkTurnstile = () => {
+      const t = { renders: [], resets: [] };
+      t.render = (el, o) => { t.renders.push(o); t.opts = o; return 'w1'; };
+      t.reset = (id) => { t.resets.push(id); };
+      return t;
+    };
+    const scripts = (ctx) => ctx.document.body._children.filter(c => c.tagName === 'SCRIPT');
+    const submit = async (ctx) => {
+      for (const fn of ctx.document.getElementById('authForm')._listeners['submit']) await fn({ preventDefault() {} });
+    };
+    const setCreds = (ctx, name) => {
+      ctx.document.getElementById('authEmail').value = 'a@b.c';
+      ctx.document.getElementById('authPassword').value = 'secreta-123';
+      ctx.document.getElementById('authName').value = name || '';
+    };
+
+    // Sin site key: nada de Cloudflare (ni para el visitante de la landing)
+    {
+      const ctx = loadApp({ supabase: makeSupabaseMock({ session: null }) });
+      await ctx.Auth.init();
+      check('N31 sin site key: no se inyecta el script de Turnstile y el login va sin captchaToken',
+        scripts(ctx).length === 0 && ctx.Auth._captchaState === 'off');
+      setCreds(ctx); ctx.Auth._switchMode('login');
+      await submit(ctx);
+      check('N31 sin site key: signInWithPassword se llama igual que antes (sin token)',
+        !!ctx.supabase._calls.signIn && !('captchaToken' in (ctx.supabase._calls.signIn.options || {})));
+    }
+
+    // Con site key: carga diferida, render, token en los 3 flujos, reset
+    {
+      const sb = makeSupabaseMock({ session: null });
+      const ctx = loadApp({ supabase: sb });
+      ctx.Auth._captchaSiteKey = KEY;
+      await ctx.Auth.init();
+      const s = scripts(ctx)[0];
+      check('N31 carga: _showAuthScreen inyecta api.js de Turnstile (render explícito, async)',
+        !!s && s.src === 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit' && s.async === true);
+      const ts = mkTurnstile();
+      ctx.window.turnstile = ts;
+      fireEl(s, 'load', {});
+      check('N31 render: widget con la site key, tema oscuro y estado ready',
+        ts.renders.length === 1 && ts.opts.sitekey === KEY && ts.opts.theme === 'dark' &&
+        ctx.Auth._captchaState === 'ready');
+
+      setCreds(ctx); ctx.Auth._switchMode('login');
+      await submit(ctx);
+      check('N31 guard: widget sin resolver → no se llama a Supabase y se pide completar la verificación',
+        !sb._calls.signIn &&
+        ctx.document.getElementById('authMessage').textContent === ctx.i18n.t('auth_captcha_required'));
+
+      ts.opts.callback('tok-1');
+      await submit(ctx);
+      check('N31 login: signInWithPassword recibe options.captchaToken',
+        sb._calls.signIn && sb._calls.signIn.options && sb._calls.signIn.options.captchaToken === 'tok-1');
+      check('N31 un solo uso: tras el intento el widget se resetea y el token se descarta',
+        ts.resets.includes('w1') && ctx.Auth._captchaToken === null);
+
+      ts.opts.callback('tok-2');
+      setCreds(ctx, 'Ana'); ctx.Auth._switchMode('register');
+      await submit(ctx);
+      check('N31 registro: signUp recibe captchaToken junto al full_name',
+        sb._calls.signUp && sb._calls.signUp.options.captchaToken === 'tok-2' &&
+        sb._calls.signUp.options.data.full_name === 'Ana');
+
+      ts.opts.callback('tok-3');
+      ctx.Auth._switchMode('login');
+      for (const fn of ctx.document.getElementById('authForgot')._listeners['click']) await fn({ preventDefault() {} });
+      check('N31 reset: resetPasswordForEmail recibe captchaToken y redirectTo limpio',
+        sb._calls.resetPw && sb._calls.resetPw.o.captchaToken === 'tok-3' &&
+        sb._calls.resetPw.o.redirectTo === 'http://localhost/');
+
+      ts.opts.callback('tok-4');
+      ts.opts['expired-callback']();
+      check('N31 caducidad: expired-callback descarta el token', ctx.Auth._captchaToken === null);
+    }
+
+    // Tamaño compacto en tarjetas estrechas (móvil de 320px)
+    {
+      const ctx = loadApp({ supabase: makeSupabaseMock({ session: null }) });
+      ctx.Auth._captchaSiteKey = KEY;
+      ctx.document.getElementById('authCaptcha').parentElement = { clientWidth: 250 };
+      ctx.window.turnstile = mkTurnstile();
+      ctx.Auth._loadCaptcha();
+      check('N31 móvil: formulario de <300px → widget size compact (no desborda la tarjeta)',
+        ctx.window.turnstile.opts.size === 'compact');
+    }
+
+    // Script bloqueado: aviso claro, sin excepción, login no bloqueado en cliente
+    {
+      const sb = makeSupabaseMock({ session: null });
+      const ctx = loadApp({ supabase: sb });
+      ctx.Auth._captchaSiteKey = KEY;
+      let threw = false;
+      try {
+        await ctx.Auth.init();
+        fireEl(scripts(ctx)[0], 'error', {});
+      } catch (e) { threw = true; }
+      check('N31 bloqueado: fallo de carga → estado failed + mensaje, sin excepción',
+        !threw && ctx.Auth._captchaState === 'failed' &&
+        ctx.document.getElementById('authMessage').textContent === ctx.i18n.t('auth_captcha_load_failed'));
+      setCreds(ctx); ctx.Auth._switchMode('login');
+      await submit(ctx);
+      check('N31 bloqueado: el envío no se bloquea en cliente (decide el servidor)', !!sb._calls.signIn);
+    }
+
+    // Mensajes de error del servidor
+    {
+      const ctx = loadApp();
+      check('N31 errores: captcha fallido y contraseña filtrada se traducen',
+        ctx.Auth._getErrorMessage('captcha protection: request disallowed (timeout-or-duplicate)') === ctx.i18n.t('auth_err_captcha') &&
+        ctx.Auth._getErrorMessage('Password is known to be weak and easy to guess, please choose a different one.') === ctx.i18n.t('auth_err_weak_password'));
+      check('N31 i18n: claves de captcha/contraseña filtrada en ES y EN',
+        ['auth_captcha_required', 'auth_captcha_load_failed', 'auth_err_captcha', 'auth_err_weak_password']
+          .every(k => typeof ctx.TRANSLATIONS.es[k] === 'string' && typeof ctx.TRANSLATIONS.en[k] === 'string'));
+    }
+
+    // CSP y privacidad en el mismo cambio
+    {
+      const vj = JSON.parse(fs.readFileSync(path.join(ROOT, 'vercel.json'), 'utf8'));
+      const csp = (vj.headers[0].headers.find(h => h.key === 'Content-Security-Policy') || {}).value || '';
+      check('N31 CSP: challenges.cloudflare.com permitido en script-src y frame-src',
+        /script-src [^;]*https:\/\/challenges\.cloudflare\.com/.test(csp) &&
+        /frame-src [^;]*https:\/\/challenges\.cloudflare\.com/.test(csp));
+      const priv = fs.readFileSync(path.join(ROOT, 'privacy.html'), 'utf8');
+      check('N31 privacidad: Cloudflare Turnstile declarado en ES y EN',
+        (priv.match(/Cloudflare Turnstile/g) || []).length >= 2);
+      const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+      check('N31 markup: contenedor #authCaptcha dentro del formulario, antes del submit',
+        /id="authForm"[\s\S]*id="authCaptcha"[\s\S]*id="authSubmit"[\s\S]*<\/form>/.test(html));
+    }
   }
 
   /* ---- N5 + P5: chequeos estáticos de i18n ---- */
