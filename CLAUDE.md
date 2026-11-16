@@ -178,6 +178,14 @@ Recurring, verified failure modes from real sessions — agents and subagents mu
   not repo content.
 - **PDF tooling:** `pdftoppm` is NOT installed; PyMuPDF (Python) IS — read/render PDFs via Python
   + PyMuPDF when the Read tool's page mode isn't enough.
+- **The `vercel` command is broken in the active Node (2026-11-16).** Under the active nvm
+  version (v22.13.1) it fails with `error: CommandNotFound`: the shim survives but the package is
+  gone. The CLI is still installed under nvm **v22.23.1**. Prepend that folder to `PATH`
+  (`.../nvm/installs/v22.23.1`) and check `vercel whoami` → `jorgeborn3-3085` before
+  `vercel deploy --prod --yes`. Don't `npm i -g` blindly on top.
+- **Playwright IS available globally** (`require` falls back to `%APPDATA%\npm\node_modules`).
+  Real-Chromium checks against production or a local server with the `vercel.json` headers
+  applied are cheap: write the script in the scratchpad.
 
 ## Architecture
 
@@ -700,8 +708,9 @@ bash scripts/verify-prod.sh           # post-deploy: prod serving, sensitive 404
 
 **`scripts/verify-prod.sh`** (2026-08-16) — post-deploy verification against the live production
 URL: app assets return 200, sensitive paths (`ISTQB 2026/`, `docs/`, `CLAUDE.md`, `scripts/`,
-`.githooks/`) return 404, and the three unreachable PDF blobs' status on GitHub's API (WARN while
-they still return 200 — the pending Support ticket; OK once purged). It hardcodes **no blob SHAs**
+`.githooks/`) return 404, and the three unreachable PDF blobs' status on GitHub's API (OK = 404,
+purged — the state since GitHub Support resolved the ticket, verified 2026-11-16; a WARN would
+mean they reappeared and is worth investigating). It hardcodes **no blob SHAs**
 (public repo) — it recomputes them via `git hash-object` from the local `ISTQB 2026/` folder and
 SKIPs that section on clones without it. Auto-detects the corporate network (uses the
 `~/.certs/corporate-ca.pem` bundle + `--ssl-revoke-best-effort` when present). Exit 1 only on real
@@ -897,18 +906,12 @@ Both items from the 2026-07-04 conversation resolved. Plan:
 `docs/superpowers/plans/2026-07-04-monitoring-and-signup-abuse.md`.
 - **Error monitoring (Sentry free tier): DONE** — see Error Monitoring above; `privacy.html` (ES/EN)
   updated in the same commit.
-- **Signup rate-limiting/captcha: DONE, resolved to soft launch.** The dashboard audit found native
-  rate limits adequate (sign-ups/sign-ins 30 per 5 min, token refresh 150 per 5 min, OTP 30 per
-  5 min) and caught the real blocker (the built-in email 2/hour cap, fixed via Brevo SMTP). Supabase's
-  native captcha **and leaked-password protection are both currently off** (security-posture note).
-  **Captcha (Cloudflare Turnstile) was deliberately NOT added** — the plan's own gate says a soft launch
-  (hand-shared link, no public announcement) doesn't need it. **Only reopen Part B2 (Turnstile) if
-  the launch becomes public/announced** — it needs a Cloudflare account and re-reading B2's
-  deployment-order warning in the plan doc first. **2026-11-16: that condition now looks met** —
-  the repo link was shared publicly on Reddit (see Repository) — so the 2026-11-16 audit (V1) flags
-  Turnstile + leaked-password protection as a pending owner decision. **Same day: Turnstile is
-  live and enforced; leaked-password protection is unavailable on the free plan** (see the
-  Turnstile section at the end).
+- **Signup rate-limiting/captcha: DONE.** The dashboard audit found native rate limits adequate
+  (sign-ups/sign-ins 30 per 5 min, token refresh 150 per 5 min, OTP 30 per 5 min) and caught the
+  real blocker (the built-in email 2/hour cap, fixed via Brevo SMTP). Captcha (Part B2) was
+  deferred while the launch was soft. Once the repo link went public on Reddit, **Turnstile was
+  enabled and enforced on 2026-11-16**. Leaked-password protection is **unavailable on the free
+  plan** and stays off. See the Turnstile section at the end.
 
 ## UI/UX Remediation — ui-ux-pro-max Review (2026-07-14 + round 2 2026-07-15)
 
