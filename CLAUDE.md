@@ -80,6 +80,17 @@ Live at **https://mycampusistqb.vercel.app** — Vercel project `mycampusistqb` 
   afterward on both the production alias and the removed deployment's own URL).
 - **`privacy.html` declares Vercel** as the hosting processor (ES/EN, section 4) — hosting is a
   third-party service, so the same-commit policy rule (see Privacy Policy below) applies.
+- **`vercel.json` (2026-11-16) sets the security headers** on every route: a CSP plus
+  `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy`, `Permissions-Policy`. **Load-bearing for any
+  new third party:** the CSP allowlists exact origins — supabase-js and Sentry by their **pinned
+  version path** (`.../supabase-js@2.110.0/`, `.../10.63.0/`), Google Fonts, the project's Supabase
+  host (https + wss) and the Sentry ingest host. **Bumping a CDN version, adding a CDN/font/API or
+  changing Supabase project means updating the CSP in the same commit** (and `privacy.html` if it is
+  a new processor), or production silently blocks it. `'unsafe-inline'` in `script-src` is forced
+  by the inline `onclick` handlers — removing it would mean migrating them all to listeners.
+  Verify a CSP change in real Chromium before deploying (pattern: serve the repo with the
+  `vercel.json` headers applied, load landing + bypassed app + `privacy.html`, listen for
+  `securitypolicyviolation`; negative-test by dropping one origin).
 - **Supabase URL configuration (dashboard task, not code):** `auth.js` builds `redirectTo` from
   `window.location.origin`, so the code needs no per-domain change. Supabase → Authentication →
   URL Configuration is set to the production domain: **Site URL** = `https://mycampusistqb.vercel.app`
@@ -178,14 +189,18 @@ anything.** Capture starts once `Monitoring.init()` runs, when `js/monitoring.js
 `<head>` supabase-js `<script>` itself, before `Monitoring.init()` has run, is not captured.
 Known and accepted (closing it would mean moving `config.js`/`monitoring.js` into `<head>` ahead
 of supabase-js) — don't describe Sentry as covering the whole page lifecycle without this caveat.
-The rest load sequentially near the end of `<body>`:
+The rest load near the end of `<body>`. **Since 2026-11-16 all 13 `<script src>` carry `defer`**
+(audit P1): they download in parallel with parsing, no longer block the landing's first render, and
+still **execute in document order** (head ones first) before `DOMContentLoaded`, which is what fires
+`Auth.init()`. Never switch any of them to `async` (breaks the order). Gate: `N30 P1` (all 13
+deferred + local order == harness `ORDER`).
 
 ```
 sentry-cdn (in <head>) → config.js → monitoring.js → i18n.js → content.js → questions.js → gamification.js → app.js → onboarding.js → avatar.js → sync.js → auth.js
 ```
 
 **Do not reorder these.** Earlier modules are dependencies of later ones. In practice reordering
-the current scripts wouldn't break anything today (all synchronous, no `defer`/`async`) — the real
+the current scripts wouldn't break anything today (no top-level cross-dependencies) — the real
 risk is one failing to load entirely (blocked, 404). `Auth._onAuthSuccess()` guards against that:
 it checks that `App`/`i18n`/`CHAPTERS`/`QUESTIONS`/`Gamification`/`AvatarSelector`/`Onboarding`/
 `Sync` are actually defined and shows a clear message instead of letting `App.init()` crash with
@@ -356,7 +371,7 @@ como red de seguridad complementaria a la reconciliación automática, no un sus
 - Default language is Spanish (`i18n.lang = 'es'`) — but since the 2026-07-25 landing,
   **first visit with no saved preference follows `navigator.language`** (non-`es*` browser →
   EN); a saved preference always wins. `privacy.html` replicates the same fallback inline.
-- Translations live in `TRANSLATIONS` in `js/i18n.js` — **258 keys**, all ES/EN paired, enforced by
+- Translations live in `TRANSLATIONS` in `js/i18n.js` — **264 keys**, all ES/EN paired, enforced by
   `scripts/verify-runtime.js` (parity, no used-but-undefined keys, no known hardcoded-language
   residues). The count grew over time: 160 after the 2026-07-04 remediation → 165 (2026-07-08 global
   search `gs_*`) → 170 (2026-07-14 a11y `data-i18n-aria` keys + `goto_question_aria`) → 174/175
@@ -364,7 +379,8 @@ como red de seguridad complementaria a la reconciliación automática, no un sus
   (2026-07-21 `lesson_next`/`lesson_finish_chapter`/`lesson_next_locked_toast`) → 196 (2026-07-25
   celebración de módulo/diploma) → 231 (2026-07-25 landing pública, claves `lp_*` + the public-landing
   section further below) → 250 (2026-08-06 ranking global por XP, `nav_ranking` + claves `rk_*` — see
-  the Ranking section further below) → 258 (2026-08-16 backup, claves `bk_*`).
+  the Ranking section further below) → 258 (2026-08-16 backup, claves `bk_*`) → 264 (2026-11-16
+  auditoría, `pw_reset_*` + `auth_err_same_password`).
 - `i18n.restore()` reads the saved language from localStorage (falling back to
   `navigator.language` on first visit, see above) and applies it; `i18n.setLang(lang)`
   sets + persists + applies. `Auth.init()` calls `restore()` before the login screen ever paints
@@ -886,7 +902,9 @@ Both items from the 2026-07-04 conversation resolved. Plan:
   **Captcha (Cloudflare Turnstile) was deliberately NOT added** — the plan's own gate says a soft launch
   (hand-shared link, no public announcement) doesn't need it. **Only reopen Part B2 (Turnstile) if
   the launch becomes public/announced** — it needs a Cloudflare account and re-reading B2's
-  deployment-order warning in the plan doc first.
+  deployment-order warning in the plan doc first. **2026-11-16: that condition now looks met** —
+  the repo link was shared publicly on Reddit (see Repository) — so the 2026-11-16 audit (V1) flags
+  Turnstile + leaked-password protection as a pending owner decision, not a closed item.
 
 ## UI/UX Remediation — ui-ux-pro-max Review (2026-07-14 + round 2 2026-07-15)
 
@@ -1519,3 +1537,59 @@ trasera. **Verificado como cerrado en ambos dispositivos iOS el mismo día.**
 - Gate: familia **N28** en `verify-runtime.js` (3 checks estáticos anclados a regla real: las
   reglas de visibility por estado — el fix real —, el backface del botón como cinturón, y el
   backface de las caras como mecanismo base del flip).
+
+## Auditoría de seguridad y rendimiento (2026-11-16)
+
+Revisión por lectura de código (sin sondear producción ni Supabase) más arreglos en el mismo día.
+Informe completo con cada hallazgo, evidencia y estado: `docs/audit-2026-11-16-security-performance.md`.
+Gate: familia **N30** en `verify-runtime.js` (prueba negativa hecha: los checks de S1 fallan con el
+`auth.js` anterior).
+
+**Arreglado en código:**
+- **S1, cambio de cuenta sin recargar** (logout A → login B en la misma pestaña). La rama `else` de
+  `_onAuthSuccess` tomaba la frescura de `App.state`, que todavía era el de A. Su sello reciente
+  hacía que `Sync.loadState` diera por "más nueva" una copia local vieja de B y **la subiera
+  encima del progreso real de B en la nube**. Además, durante la ventana de red B veía (y podía
+  guardar bajo su clave) el estado de A, y `AvatarSelector` seguía apuntando a A. Ahora esa rama
+  carga primero la copia local **del usuario que entra** y usa su sello pre-init (mismo criterio
+  N22). `AvatarSelector.setUser(id)` re-apunta sin re-registrar listeners (`init()` no es
+  idempotente). `SIGNED_OUT` suelta la cuenta: `CAMPUS_USER_ID = null`, cancela el push pendiente,
+  resetea `_dirty`/`_reconciled`/`_importedInWindow` y para el temporizador de examen.
+  **Restricción:** la rama re-login nunca debe leer la frescura de `App.state`.
+- **S2, backup malicioso que dejaba la app muerta.** `_applyBackup` solo validaba el primer nivel:
+  `examHistory: [null]` se guardaba (local + nube) y reventaba el primer render en **cada**
+  arranque, antes de registrar los listeners, así que la víctima ni siquiera podía volver a
+  importar. Ahora `App._sanitizeBackupState()` reconstruye el estado sobre `App._defaultState()`
+  solo con campos conocidos y bien tipados (rechazo total si algo no cuadra, como antes),
+  deduplica lecciones, recorta longitudes y aplica `xp ≤ 500000` (la misma cota que el `CHECK` de
+  `leaderboard`). **`rankingOptIn` nunca se importa:** publicar el nombre es un consentimiento y un
+  fichero ajeno no puede darlo. Además `App.init()` envuelve el render inicial en try/catch para
+  que un estado corrupto (de cualquier origen) no impida registrar los listeners.
+- **S3, "¿Olvidaste tu contraseña?" no servía.** El enlace del email iniciaba sesión pero no había
+  `PASSWORD_RECOVERY` ni `updateUser`, así que la contraseña nunca cambiaba. Ahora
+  `#pwreset-modal` (patrón avatar-modal: dialog, Escape, foco, input de 16px, botones de 44px)
+  llama a `auth.updateUser({password})`. **Detalle importante:** `type=recovery` se detecta en el
+  hash en la carga de `auth.js`, ANTES de `createClient`, porque supabase-js consume el hash y
+  puede emitir el evento antes de que `Auth.init()` se suscriba. El evento también se escucha
+  (para cuando la app ya está montada). `redirectTo` del reset usa la URL limpia, como en OAuth.
+- **S4:** `_pushKeepalive` solo da por guardado un 2xx.
+- **S5:** el temporizador de examen calcula contra un `deadline` de reloj real. Antes contaba
+  ticks de `setInterval`, que el navegador ralentiza con la pestaña oculta, y eso regalaba tiempo.
+- **V3:** cabeceras de seguridad y CSP en `vercel.json` (ver Production Deployment, con la regla de
+  mantener la CSP al día). **V4:** `permissions: contents: read` en el workflow de CI.
+- **P1:** `defer` en los 13 scripts (ver Script Load Order). **P3:** preconnect a
+  `fonts.gstatic.com` y retirada de Inter 300, que ninguna regla usa.
+
+**Decidido no hacer:**
+- **P2 (caché larga de estáticos):** sin paso de build no hay versionado de assets, y una caché
+  larga mezclaría HTML nuevo con JS viejo tras un deploy. Vercel ya revalida con ETag (304), así
+  que la ganancia era pequeña frente a ese riesgo.
+- P4, P5 y P6 (escrituras repetidas de estado, ranking sin caché, re-render del glosario por
+  pulsación) son imperceptibles con el tamaño actual. Quedan anotados en el informe.
+
+**Pendiente del dueño (dashboard, no código):**
+- **V1:** captcha (Turnstile) y protección de contraseñas filtradas siguen apagados, y la condición
+  "lanzamiento público" ya parece cumplida.
+- **V2:** comprobar si `user_progress.data` tiene tope de tamaño. Si no lo tiene, cualquier cuenta
+  puede escribir blobs grandes vía REST. SQL propuesto en el informe.
+- **V5:** ticket de GitHub por los blobs de PDFs (ver Repository).
