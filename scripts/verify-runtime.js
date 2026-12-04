@@ -974,9 +974,11 @@ const SAMPLE_Q = {
       && /\.bmc-fab\s*\{[^}]*background:\s*var\(--primary-dark\)/.test(cssSrc)
       && /\.bmc-fab\s*\{[^}]*color:\s*#fff/.test(cssSrc));
     check('N19 css: los toasts se apilan por encima del pill (no en bottom:24px a secas)',
-      // Base 80px, hoy dentro de calc(80px + env(safe-area-inset-bottom))
-      // (safe areas N20, Task 3) — se acepta cualquiera de las dos formas.
-      /\.toast-container\s*\{[^}]*bottom:\s*(?:80px|calc\(80px\s*\+\s*env\(safe-area-inset-bottom)/.test(cssSrc));
+      // Base 80px, hoy dentro de calc(... + env(safe-area-inset-bottom))
+      // (safe areas N20, Task 3). Desde el feedback (2026-12-05, N34) la base
+      // es 136px (café + botón de feedback apilados); el valor exacto lo fija
+      // N34 — aquí basta con que siga por encima del pill.
+      /\.toast-container\s*\{[^}]*bottom:\s*(?:80px|calc\((?:80|136)px\s*\+\s*env\(safe-area-inset-bottom)/.test(cssSrc));
     check('N19 css: el pill se oculta durante el examen',
       /body\.exam-active\s+\.bmc-fab\s*\{[^}]*display:\s*none/.test(cssSrc));
     check('N19 css: las reglas del pill van antes del bloque reduced-motion',
@@ -1362,8 +1364,10 @@ const SAMPLE_Q = {
       && /\.bmc-fab\s*\{[^}]*height:\s*48px/.test(tier768)
       && /\.bmc-fab\s*\{[^}]*border-radius:\s*50%/.test(tier768)
       && /\.bmc-fab span\s*\{[^}]*display:\s*none/.test(tier768));
-    check('N21 css: .lesson-actions gana colchón inferior en ≤768px (safe-area incluida)',
-      /\.lesson-actions\s*\{[^}]*padding-bottom:\s*calc\(72px\s*\+\s*env\(safe-area-inset-bottom/.test(tier768));
+    // 72px (solo el café) → 132px desde el feedback (2026-12-05, N34): los dos
+    // círculos apilados (84 de offset del de feedback + 48 de alto).
+    check('N21 css: .lesson-actions gana colchón inferior en ≤768px (safe-area incluida, café + feedback)',
+      /\.lesson-actions\s*\{[^}]*padding-bottom:\s*calc\(132px\s*\+\s*env\(safe-area-inset-bottom/.test(tier768));
     // Prueba directa de la cascada (no solo de que el texto exista, que es
     // justo lo que el N21 original no distinguía): el override 48px/50% debe
     // aparecer DESPUÉS de la base .bmc-fab { ... } y ANTES de reduced-motion,
@@ -2984,6 +2988,66 @@ const SAMPLE_Q = {
       check('N34 cargador: con el script de la tarjeta de acceso ya presente, se reutiliza (espera a su load)',
         ctxR.document.body._children.length === beforeR && ctxR.window.turnstile.renders.length === 1
         && ctxR.Feedback._captchaState === 'ready');
+    }
+
+    // CSS (Tarea 3). Anclado a reglas reales (/\.fb-fab \{/), nunca includes():
+    // una mención en un comentario no debe satisfacer el check (lección N19/N21).
+    {
+      const css = fs.readFileSync(path.join(ROOT, 'css', 'styles.css'), 'utf8');
+      const idxRM = css.indexOf('@media (prefers-reduced-motion: reduce)');
+      const idxSection = css.indexOf('/* ===== FEEDBACK (2026-12-05) =====');
+      const baseFab = /\n\.fb-fab \{[^}]*\}/.exec(css);
+      const bmcOverride = css.indexOf('.bmc-fab { padding: 0; width: 48px;');
+      check('N34 css: sección FEEDBACK tras el override móvil de .bmc-fab y antes de reduced-motion (tail intacto)',
+        idxSection > bmcOverride && bmcOverride > 0 && idxSection < idxRM
+        && !!baseFab && baseFab.index > idxSection && baseFab.index < idxRM
+        && css.lastIndexOf(':focus-visible {') > idxRM);
+      check('N34 css: .fb-fab fixed, --primary-dark + #fff, z-index 900, ≥44px y offsets con safe-area (80px en la app)',
+        !!baseFab && /position:\s*fixed/.test(baseFab[0]) && /background:\s*var\(--primary-dark\)/.test(baseFab[0])
+        && /color:\s*#fff/.test(baseFab[0]) && /z-index:\s*900/.test(baseFab[0]) && /min-height:\s*44px/.test(baseFab[0])
+        && /bottom:\s*calc\(80px\s*\+\s*env\(safe-area-inset-bottom/.test(baseFab[0])
+        && /right:\s*calc\(24px\s*\+\s*env\(safe-area-inset-right/.test(baseFab[0]));
+      check('N34 css: en la landing (body.auth-visible) el botón baja a 24px + safe-area',
+        /body\.auth-visible \.fb-fab \{[^}]*bottom:\s*calc\(24px\s*\+\s*env\(safe-area-inset-bottom/.test(css));
+      check('N34 css: oculto durante el examen (body.exam-active)',
+        /body\.exam-active \.fb-fab \{[^}]*display:\s*none/.test(css));
+      check('N34 css: enfriamiento atenuado con cursor not-allowed (sin cambiar el fondo)',
+        /\.fb-fab\.fb-cooling \{[^}]*opacity:\s*0?\.55[^}]*cursor:\s*not-allowed/.test(css)
+        && !/\.fb-fab\.fb-cooling \{[^}]*background/.test(css));
+      // El override ≤768 debe ir DESPUÉS de la base (misma especificidad: gana por orden).
+      const m768 = /@media \(max-width: 768px\) \{\s*\n\s*\.fb-fab \{[^}]*\}[\s\S]*?\n\}/.exec(css);
+      check('N34 css: ≤768 círculo de 48px solo icono (84px en la app), DESPUÉS de la base .fb-fab',
+        !!m768 && !!baseFab && m768.index > baseFab.index && m768.index < idxRM
+        && /width:\s*48px/.test(m768[0]) && /height:\s*48px/.test(m768[0]) && /border-radius:\s*50%/.test(m768[0])
+        && /padding:\s*0/.test(m768[0]) && /bottom:\s*calc\(84px\s*\+\s*env\(safe-area-inset-bottom/.test(m768[0])
+        && /\.fb-fab span \{[^}]*display:\s*none/.test(m768[0]));
+      check('N34 css: toasts por encima de los dos botones (136px; 144px en ≤768, tras la base)',
+        /\.toast-container \{[^}]*bottom:\s*calc\(136px\s*\+\s*env\(safe-area-inset-bottom/.test(css)
+        && !!m768 && /\.toast-container \{[^}]*bottom:\s*calc\(144px\s*\+\s*env\(safe-area-inset-bottom/.test(m768[0])
+        && css.search(/\.toast-container \{ position: fixed;/) < m768.index);
+      // Reglas de la ventana: todas con prefijo de id (especificidad de id).
+      const fbSection = idxSection >= 0 ? css.slice(idxSection, idxRM) : '';
+      const modalSelectors = (fbSection.match(/^[^\n{}@/*]*\.fb-(?:card|stars?|kinds?|comment|count|captcha|msg|actions|submit|sub|label|done)[^\n{]*\{/gm) || []);
+      check(`N34 css: reglas de la ventana con prefijo #feedback-modal (${modalSelectors.length} selectores)`,
+        modalSelectors.length >= 15 && modalSelectors.every(s => s.trim().split(',').every(p => !p.trim() || p.trim().startsWith('#feedback-modal'))));
+      check('N34 css: ventana fixed + tarjeta 440px con max-height vh→dvh y scroll interno',
+        /#feedback-modal \{[^}]*position:\s*fixed/.test(css) && !/#feedback-modal \{[^}]*display:/.test(css)
+        && /#feedback-modal \.fb-card \{[^}]*max-width:\s*440px[^}]*max-height:\s*90vh;[^}]*max-height:\s*90dvh;[^}]*overflow-y:\s*auto/.test(css));
+      check('N34 css: estrellas 44×44, llena --warning (contorno --warning-text), vacía --text3',
+        /#feedback-modal \.fb-star \{[^}]*width:\s*44px;[^}]*height:\s*44px;[^}]*color:\s*var\(--text3\)/.test(css)
+        && /#feedback-modal \.fb-star\.fb-star--on \.icon \{[^}]*fill:\s*var\(--warning\)/.test(css)
+        && /#feedback-modal \.fb-star\.fb-star--on \{[^}]*color:\s*var\(--warning-text\)/.test(css));
+      check('N34 css: tipo segmentado ≥44px con estado marcado por aria-checked (relleno + blanco, no solo tono)',
+        /#feedback-modal \.fb-kind \{[^}]*min-height:\s*44px/.test(css)
+        && /#feedback-modal \.fb-kind\[aria-checked="true"\] \{[^}]*background:\s*var\(--primary-dark\)[^}]*color:\s*#fff/.test(css));
+      check('N34 css: textarea a 16px (N13) y botones ≥44px (enviar con --primary-dark + #fff)',
+        /#feedback-modal \.fb-comment \{[^}]*font-size:\s*1rem/.test(css)
+        && /#feedback-modal \.avatar-btn-cancel \{[^}]*min-height:\s*44px/.test(css)
+        && /#feedback-modal \.fb-submit \{[^}]*min-height:\s*44px[^}]*background:\s*var\(--primary-dark\)[^}]*color:\s*#fff/.test(css));
+      check('N34 css: mensajes con tokens --danger-text / --success-text (nunca los crudos como texto)',
+        /#feedback-modal \.fb-msg--error \{[^}]*color:\s*var\(--danger-text\)/.test(css)
+        && /#feedback-modal \.fb-msg--success \{[^}]*color:\s*var\(--success-text\)/.test(css)
+        && !/color:\s*var\(--(?:danger|success|warning)\)/.test(fbSection));
     }
   }
 

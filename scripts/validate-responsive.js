@@ -94,9 +94,93 @@ async function bypassAuth(page) {
     localStorage.setItem('mycampus_onboarding_v1_undefined', '1');
     document.getElementById('auth-screen').style.display = 'none';
     document.getElementById('app-container').style.display = 'block';
+    // Lo que haría Auth._hideAuthScreen (2026-12-05): sin esto el botón de
+    // feedback se mediría con el offset de la landing dentro de la app.
+    document.body.classList.remove('auth-visible');
     App.init();
   });
   await page.waitForTimeout(300);
+}
+
+/* ---- Botón y ventana de feedback (2026-12-05, Tarea 3) ----
+   Botón: visible, ≥44px, dentro del viewport y — en la app — con rectángulo
+   disjunto del pill/círculo del café. Ventana: cabe sin scroll horizontal,
+   la tarjeta dentro del ancho del viewport y estrellas ≥44px. */
+async function checkFbFab(page, vp, where) {
+  const f = await page.evaluate(() => {
+    const el = document.getElementById('fbFab');
+    if (!el) return null;
+    const cs = getComputedStyle(el);
+    const b = el.getBoundingClientRect();
+    const bmc = document.querySelector('.bmc-fab');
+    // Sin offsetParent: en un elemento fixed vale siempre null.
+    const bbr = bmc && getComputedStyle(bmc).display !== 'none' ? bmc.getBoundingClientRect() : null;
+    const bb = bbr && bbr.width > 0 && bbr.height > 0 ? bbr : null;
+    return {
+      visible: cs.display !== 'none' && cs.visibility !== 'hidden' && b.width > 0 && b.height > 0,
+      w: b.width, h: b.height, l: b.left, t: b.top, r: b.right, btm: b.bottom,
+      iw: innerWidth, ih: innerHeight,
+      bmc: bb ? { l: bb.left, t: bb.top, r: bb.right, btm: bb.bottom } : null,
+    };
+  });
+  assert(vp, `feedback (${where}): #fbFab visible`, !!f && f.visible, JSON.stringify(f));
+  if (!f || !f.visible) return;
+  assert(vp, `feedback (${where}): #fbFab ≥ 44×44`, f.w >= 43.5 && f.h >= 43.5,
+    `${Math.round(f.w)}×${Math.round(f.h)}`);
+  assert(vp, `feedback (${where}): #fbFab dentro del viewport`,
+    f.l >= 0 && f.t >= 0 && f.r <= f.iw && f.btm <= f.ih,
+    `rect ${Math.round(f.l)},${Math.round(f.t)}→${Math.round(f.r)},${Math.round(f.btm)} en ${f.iw}×${f.ih}`);
+  if (where === 'app') {
+    const disjoint = !!f.bmc && (f.btm <= f.bmc.t || f.t >= f.bmc.btm || f.r <= f.bmc.l || f.l >= f.bmc.r);
+    assert(vp, `feedback (${where}): #fbFab sin solaparse con .bmc-fab (rectángulos disjuntos)`, disjoint,
+      f.bmc ? `fb ${Math.round(f.t)}→${Math.round(f.btm)}, café ${Math.round(f.bmc.t)}→${Math.round(f.bmc.btm)}`
+        : 'no se encontró .bmc-fab visible');
+  }
+}
+
+async function checkFbModal(page, vp, where) {
+  await page.click('#fbFab');
+  await page.waitForTimeout(200);
+  const m = await page.evaluate(() => {
+    const modal = document.getElementById('feedback-modal');
+    const card = modal && modal.querySelector('.fb-card');
+    const stars = [...document.querySelectorAll('#fbStars .fb-star')].map(s => {
+      const b = s.getBoundingClientRect(); return [b.width, b.height];
+    });
+    const kinds = [...document.querySelectorAll('#fbKind .fb-kind')].map(s => s.getBoundingClientRect().height);
+    const cb = card ? card.getBoundingClientRect() : null;
+    return {
+      shown: !!modal && getComputedStyle(modal).display !== 'none',
+      sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth,
+      cardL: cb ? cb.left : -1, cardR: cb ? cb.right : -1, iw: innerWidth,
+      cardSw: card ? card.scrollWidth : -1, cardCw: card ? card.clientWidth : -1,
+      stars, kinds,
+    };
+  });
+  assert(vp, `feedback (${where}): la ventana se abre al pulsar el botón`, m.shown);
+  if (m.shown) {
+    assert(vp, `feedback (${where}): ventana sin scroll horizontal (página y tarjeta)`,
+      m.sw <= m.cw && m.cardSw <= m.cardCw, `página sw=${m.sw} cw=${m.cw}; tarjeta sw=${m.cardSw} cw=${m.cardCw}`);
+    assert(vp, `feedback (${where}): tarjeta dentro del ancho del viewport`,
+      m.cardL >= 0 && m.cardR <= m.iw, `tarjeta ${Math.round(m.cardL)}→${Math.round(m.cardR)} en ${m.iw}`);
+    assert(vp, `feedback (${where}): 5 estrellas ≥ 44×44 y tipos ≥ 44px de alto`,
+      m.stars.length === 5 && m.stars.every(s => s[0] >= 43.5 && s[1] >= 43.5)
+      && m.kinds.length === 3 && m.kinds.every(h => h >= 43.5),
+      `estrellas ${m.stars.map(s => s.map(Math.round).join('×')).join(' ')}; tipos ${m.kinds.map(Math.round).join('/')}`);
+  }
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(100);
+  const closed = await page.evaluate(() => getComputedStyle(document.getElementById('feedback-modal')).display === 'none');
+  assert(vp, `feedback (${where}): Escape cierra la ventana`, closed);
+}
+
+async function checkFbHiddenInExam(page, vp) {
+  const h = await page.evaluate(() => ({
+    exam: document.body.classList.contains('exam-active'),
+    display: getComputedStyle(document.getElementById('fbFab')).display,
+  }));
+  assert(vp, 'feedback: en examen (body.exam-active) el botón no se ve', h.exam && h.display === 'none',
+    `exam-active:${h.exam}, display:${h.display}`);
 }
 
 const measureDoc = () => {
@@ -157,7 +241,13 @@ const measureDoc = () => {
         JSON.stringify({ signin: lp.signin, langES: lp.langES, tabReg: lp.tabReg, submit: lp.submit, cta: lp.cta }));
       assert(width, 'landing: timeline con 6 pasos renderizados', lp.steps === 6);
 
+      await checkFbFab(page, width, 'landing');
+      await checkFbModal(page, width, 'landing');
+
       await bypassAuth(page);
+
+      await checkFbFab(page, width, 'app');
+      await checkFbModal(page, width, 'app');
 
       /* ---- (a) Sin scroll horizontal en las 7 vistas + (b) targets + (e) glosario ---- */
       for (const view of VIEWS) {
@@ -338,6 +428,7 @@ const measureDoc = () => {
       });
       assert(width, 'examen full activo sin scroll horizontal', ex.sw <= ex.cw,
         `scrollWidth ${ex.sw} > clientWidth ${ex.cw}`);
+      await checkFbHiddenInExam(page, width);
       assert(width, 'examen: .exam-dot ≥ 44×44 (tier coarse)',
         !!ex.dot && ex.dot[0] >= 43.5 && ex.dot[1] >= 43.5,
         ex.dot ? `dot ${ex.dot.map(Math.round).join('×')}` : 'sin .exam-dot');
@@ -454,6 +545,16 @@ const measureDoc = () => {
       await pDesk.goto(base, { waitUntil: 'domcontentloaded' });
       const m = await pDesk.evaluate(measureDoc);
       assert(1195, 'landing desktop sin scroll horizontal', m.sw <= m.cw, `sw=${m.sw} cw=${m.cw}`);
+      // Feedback (2026-12-05) en desktop: landing, app (pill apilado sobre el
+      // del café) y examen.
+      await checkFbFab(pDesk, 1195, 'landing');
+      await checkFbModal(pDesk, 1195, 'landing');
+      await bypassAuth(pDesk);
+      await checkFbFab(pDesk, 1195, 'app');
+      await checkFbModal(pDesk, 1195, 'app');
+      await pDesk.evaluate(() => { App.navigate('simulator'); App.startExam('full'); });
+      await pDesk.waitForTimeout(300);
+      await checkFbHiddenInExam(pDesk, 1195);
       await ctxDesk.close();
     }
 

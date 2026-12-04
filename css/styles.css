@@ -1335,13 +1335,16 @@ body {
 }
 
 /* ===== TOAST ===== */
-/* Base 80px (no 24px): deja hueco al pill .bmc-fab, de base 24px con ~44px de
-   alto. Ambos suman el mismo env(safe-area-inset-bottom), así que el hueco de
-   56px se conserva. Los toasts (transitorios, aria-live) ganan el rincón. */
+/* Base 136px (antes 80px): deja hueco a los dos botones apilados abajo-derecha
+   — el pill .bmc-fab (24px, ~44 de alto) y, encima, .fb-fab (80px, 44 de
+   alto; feedback 2026-12-05) —, con 12px de aire. Todos suman el mismo
+   env(safe-area-inset-bottom). En ≤768 sube a 144px (círculos de 48px): ese
+   override vive en la sección FEEDBACK, después de esta regla (gana por
+   orden). Los toasts (transitorios, aria-live) ganan el rincón. */
 /* z-index 6000 (2026-07-25): por encima de los modales (5000) — los toasts de
    logro/level-up saltan en el mismo completeLesson que abre la celebración y
    deben verse sobre su scrim. Siguen bajo el tour de onboarding (9999+). */
-.toast-container { position: fixed; bottom: calc(80px + env(safe-area-inset-bottom, 0px)); right: calc(24px + env(safe-area-inset-right, 0px)); display: flex; flex-direction: column; gap: 8px; z-index: 6000; }
+.toast-container { position: fixed; bottom: calc(136px + env(safe-area-inset-bottom, 0px)); right: calc(24px + env(safe-area-inset-right, 0px)); display: flex; flex-direction: column; gap: 8px; z-index: 6000; }
 .toast {
   background: var(--surface);
   border: 1px solid var(--border);
@@ -1450,9 +1453,10 @@ body {
   .search-close-btn { display: inline-flex; }
   .readiness-chart { flex-direction: column; }
   /* Colchón para que ningún botón quede bajo el FAB al final del scroll.
-     72px = 48 del círculo + 24 de su offset inferior. Deliberadamente solo en
-     la lección: extenderlo a otras vistas queda fuera de alcance. */
-  .lesson-actions { padding-bottom: calc(72px + env(safe-area-inset-bottom, 0px)); }
+     132px = 84 de offset del círculo de feedback (2026-12-05) + 48 de alto;
+     antes 72px (solo el café: 24 + 48). Deliberadamente solo en la lección:
+     extenderlo a otras vistas queda fuera de alcance. */
+  .lesson-actions { padding-bottom: calc(132px + env(safe-area-inset-bottom, 0px)); }
 }
 
 /* ===== TIER TELÉFONO (adaptabilidad móvil, 2026-07-21) =====
@@ -3037,6 +3041,258 @@ body.exam-active .bmc-fab { display: none; }
 @media (max-width: 768px) {
   .bmc-fab { padding: 0; width: 48px; height: 48px; border-radius: 50%; justify-content: center; }
   .bmc-fab span { display: none; }
+}
+
+/* ===== FEEDBACK (2026-12-05) =====
+   Botón «Deja tu feedback» + ventana (#feedback-modal), ambos a nivel de
+   <body> (fuera de #auth-screen y de #app-container): se ven en la landing y
+   en la app. Va DESPUÉS del bloque móvil de .bmc-fab y ANTES de
+   reduced-motion/:focus-visible, que siguen siendo el tail del fichero.
+   Apilado en la app (abajo-derecha): café 24px (44 de alto; 48 en ≤768) →
+   feedback 80px (84 en ≤768) → toasts 136px (144 en ≤768). Hueco de 12px
+   entre botones. En la landing no hay café (vive dentro de #app-container,
+   oculto): el botón baja a 24px vía body.auth-visible (0,2,1), que gana
+   también al bottom del tier ≤768 de abajo (0,1,0) sin repetirlo. */
+.fb-fab {
+  position: fixed;
+  bottom: calc(80px + env(safe-area-inset-bottom, 0px));
+  right: calc(24px + env(safe-area-inset-right, 0px));
+  z-index: 900;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 10px 18px;
+  /* --primary-dark + blanco: 5.83:1 (AA), mismo par que .bmc-fab (N19). */
+  background: var(--primary-dark);
+  color: #fff;
+  border: none;
+  border-radius: 999px;
+  font-family: var(--font);
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
+  transition: transform 0.15s ease, box-shadow 0.15s ease, opacity 0.15s ease;
+}
+.fb-fab:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.3);
+}
+.fb-fab .icon { width: 1.15em; height: 1.15em; }
+body.auth-visible .fb-fab { bottom: calc(24px + env(safe-area-inset-bottom, 0px)); }
+body.exam-active .fb-fab { display: none; }
+/* Enfriamiento tras un envío: atenuado y cursor not-allowed, SIN cambiar el
+   fondo. La opacidad baja el contraste efectivo del texto por debajo de AA,
+   y es aceptable: en ese estado la etiqueta no es información que haya que
+   leer (el estado lo anuncia aria-disabled="true" a la tecnología de apoyo),
+   y el clic sigue llegando y abre la ventana con el aviso de espera, escrito
+   a contraste completo. Nunca `disabled` real (lo gobierna feedback.js). */
+.fb-fab.fb-cooling {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.fb-fab.fb-cooling:hover {
+  transform: none;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
+}
+
+/* Móvil/tablet: círculo de 48px solo icono, como el café. Este bloque va
+   DESPUÉS de la base .fb-fab (misma especificidad: gana por orden — lección
+   .bmc-fab 2026-07-21). El nombre accesible lo da el data-i18n-aria del
+   <button>. Toasts y colchón de la lección suben con los dos botones. */
+@media (max-width: 768px) {
+  .fb-fab {
+    padding: 0;
+    width: 48px;
+    height: 48px;
+    border-radius: 50%;
+    justify-content: center;
+    bottom: calc(84px + env(safe-area-inset-bottom, 0px));
+  }
+  .fb-fab span { display: none; }
+  .toast-container { bottom: calc(144px + env(safe-area-inset-bottom, 0px)); }
+}
+
+/* Ventana. Todo con prefijo #feedback-modal (especificidad de id: gana sea
+   cual sea su posición respecto a los tiers móviles — lección avatar/
+   celebration/ranking). feedback.js la muestra con style.display = 'flex'
+   y la oculta con 'none' (inline): aquí no se declara display. Colores con
+   los tokens del tema: sobre la landing usa el tema guardado (no se fuerza
+   dark). */
+#feedback-modal {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.7);
+  align-items: center;
+  justify-content: center;
+  z-index: 5000;
+  padding: 16px;
+}
+#feedback-modal .fb-card {
+  width: 100%;
+  max-width: 440px;
+  max-height: 90vh;  /* fallback */
+  max-height: 90dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 24px;
+  font-family: var(--font);
+}
+#feedback-modal form,
+#feedback-modal .fb-done {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+#feedback-modal h2 {
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: var(--text);
+  margin: 0;
+}
+#feedback-modal .fb-sub {
+  color: var(--text2);
+  font-size: 0.9rem;
+  line-height: 1.5;
+  margin: 0 0 8px;
+}
+#feedback-modal .fb-label {
+  display: block;
+  margin: 8px 0 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--text2);
+}
+/* Estrellas: 44×44 de hit-area. El estado lo da aria-checked (el glifo es
+   decorativo, aria-hidden). Llena = relleno --warning con contorno
+   --warning-text (el amarillo solo sobre blanco queda a ~1.6:1; el contorno
+   oscuro del tema claro la separa del fondo); vacía = contorno --text3. */
+#feedback-modal .fb-stars {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+#feedback-modal .fb-star {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: none;
+  border-radius: var(--radius-sm);
+  color: var(--text3);
+  cursor: pointer;
+  transition: transform 0.15s ease, color 0.15s ease;
+}
+#feedback-modal .fb-star .icon { width: 30px; height: 30px; }
+#feedback-modal .fb-star:hover { transform: scale(1.1); }
+#feedback-modal .fb-star.fb-star--on { color: var(--warning-text); }
+#feedback-modal .fb-star.fb-star--on .icon { fill: var(--warning); }
+/* Tipo: control segmentado. La opción marcada se distingue por relleno
+   sólido + texto blanco en negrita + borde (no solo por el tono). */
+#feedback-modal .fb-kinds {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+#feedback-modal .fb-kind {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 6px;
+  background: transparent;
+  border: 2px solid transparent;
+  border-radius: 6px;
+  color: var(--text2);
+  font-family: var(--font);
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+  overflow-wrap: break-word;
+  transition: background var(--transition), color var(--transition);
+}
+#feedback-modal .fb-kind:hover { color: var(--text); }
+#feedback-modal .fb-kind[aria-checked="true"] {
+  background: var(--primary-dark);
+  border-color: rgba(255, 255, 255, 0.35);
+  color: #fff;
+  font-weight: 700;
+}
+#feedback-modal .fb-comment {
+  width: 100%;
+  min-height: 96px;
+  padding: 10px 12px;
+  font-size: 1rem; /* 16px: evita el auto-zoom de iOS (N13) */
+  font-family: var(--font);
+  line-height: 1.5;
+  color: var(--text);
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  resize: vertical;
+}
+#feedback-modal .fb-comment::placeholder { color: var(--text3); opacity: 1; }
+#feedback-modal .fb-count {
+  align-self: flex-end;
+  font-size: 0.8rem;
+  color: var(--text3);
+}
+#feedback-modal .fb-captcha:empty { display: none; }
+#feedback-modal .fb-captcha { max-width: 100%; overflow: hidden; }
+#feedback-modal .fb-msg {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--text2);
+}
+#feedback-modal .fb-msg--error { color: var(--danger-text); }
+#feedback-modal .fb-msg--success { color: var(--success-text); }
+#feedback-modal .fb-done p {
+  color: var(--text2);
+  line-height: 1.5;
+  margin: 0 0 8px;
+}
+#feedback-modal .fb-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+#feedback-modal .avatar-btn-cancel { min-height: 44px; }
+/* Primario con --primary-dark (blanco sobre --primary falla AA, regla .bmc-fab). */
+#feedback-modal .fb-submit {
+  min-height: 44px;
+  padding: 10px 22px;
+  background: var(--primary-dark);
+  color: #fff;
+  border: none;
+  border-radius: var(--radius-sm);
+  font-family: var(--font);
+  font-size: 0.875rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+#feedback-modal .fb-submit:hover { filter: brightness(1.1); }
+#feedback-modal .fb-submit:disabled { cursor: wait; filter: none; }
+@media (max-width: 480px) {
+  #feedback-modal { padding: 12px; }
+  #feedback-modal .fb-card { padding: 18px 16px; }
+  /* A 320px «Sugerencia» no cabía en su tercio y se partía a mitad de
+     palabra (overflow-wrap queda solo como red de seguridad). */
+  #feedback-modal .fb-kind { padding: 8px 2px; font-size: 0.8rem; }
 }
 
 /* ===== MOVIMIENTO REDUCIDO (I2, revisión UI 2026-07-14) =====

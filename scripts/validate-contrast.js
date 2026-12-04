@@ -54,6 +54,10 @@ const PAIRS = [
   ['text3 sobre bg4 (peor caso)', 'text3', 'bg4'],
   ['text2 sobre superficie (guardia)', 'text2', 'surface'],
   ['progress exams stat (secondary)', 'secondary-text', 'surface'],
+  // Feedback (2026-12-05): tipo no marcado del control segmentado y
+  // placeholder del comentario, ambos sobre --surface2.
+  ['feedback: tipo no marcado (text2 sobre surface2)', 'text2', 'surface2'],
+  ['feedback: placeholder (text3 sobre surface2)', 'text3', 'surface2'],
 ];
 
 let errors = [];
