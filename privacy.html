@@ -70,7 +70,7 @@
     <!-- ==================== ESPAÑOL ==================== -->
     <div class="card" lang-block="es">
       <h1>Política de Privacidad</h1>
-      <p class="updated">Última actualización: 16 de noviembre de 2026</p>
+      <p class="updated">Última actualización: 5 de diciembre de 2026</p>
 
       <p>MyCampus ISTQB es una plataforma gratuita de estudio para la certificación
       ISTQB® Certified Tester Foundation Level v4.0. Esta política explica, de forma
@@ -105,6 +105,30 @@
       en cualquier momento desde la propia vista; al salir, tu entrada se elimina de inmediato
       de nuestra base de datos (Supabase, región UE).</p>
 
+      <h3>Feedback voluntario</h3>
+      <p>El botón «Deja tu feedback» (en la página de inicio y dentro de la aplicación) es
+      opcional: solo se guarda algo si decides enviarlo. Cada envío almacena:</p>
+      <ul>
+        <li>tu valoración (de 1 a 5 estrellas), el tipo (opinión, error o sugerencia) y,
+        si lo escribes, tu comentario (máximo 1000 caracteres);</li>
+        <li>el idioma de la interfaz y la pantalla desde la que lo enviaste (por ejemplo,
+        la página de inicio o la vista de la aplicación en la que estabas) y la fecha;</li>
+        <li>tu identificador de usuario, <em>solo</em> si lo envías con la sesión
+        iniciada (sin sesión, el envío es anónimo);</li>
+        <li>un <em>hash</em> con sal secreta de tu dirección IP, que sirve únicamente para
+        limitar cuántos envíos se hacen desde una misma conexión y frenar abusos. Tu
+        dirección IP en sí nunca se guarda, y el hash no permite recuperarla.</li>
+      </ul>
+      <p>Este formulario también está protegido por Cloudflare Turnstile (ver el punto 4),
+      que se carga solo al abrirlo. El feedback se guarda en la misma base de datos que el
+      resto de tus datos (Supabase, región UE, París) y nadie puede leerlo desde la
+      aplicación: solo el responsable del proyecto lo consulta, para mejorar la plataforma.
+      Tu navegador recuerda en su almacenamiento local, durante un rato tras un envío (como
+      máximo una hora), que acabas de mandar uno, para no ofrecerte enviar otro enseguida. Si quieres que
+      borremos un feedback que enviaste, escríbenos a la dirección de contacto del punto 1
+      (si lo enviaste sin sesión, indícanos aproximadamente cuándo y qué decía, para poder
+      localizarlo).</p>
+
       <p>No recogemos datos de pago (la plataforma es gratuita), no usamos herramientas
       de analítica ni publicidad, no creamos perfiles con fines comerciales y no
       vendemos ni cedemos tus datos a terceros. Sí usamos <strong>Sentry</strong>,
@@ -116,7 +140,10 @@
       <h2>3. Para qué y con qué base legal</h2>
       <p>Usamos tus datos exclusivamente para prestarte el servicio que solicitas:
       autenticarte y sincronizar tu progreso de estudio entre dispositivos
-      (art. 6.1.b RGPD: ejecución del servicio solicitado).</p>
+      (art. 6.1.b RGPD: ejecución del servicio solicitado). El feedback voluntario se
+      trata con tu consentimiento, que das al enviarlo (art. 6.1.a RGPD), y el hash de IP
+      que lo protege, por nuestro interés legítimo en evitar abusos del formulario
+      (art. 6.1.f RGPD).</p>
 
       <h2>4. Dónde se almacenan y quién más interviene</h2>
       <ul>
@@ -125,7 +152,8 @@
         técnicos de la petición, como cualquier servidor web. Actúa como encargado del
         tratamiento.</li>
         <li><strong>Supabase</strong>: proveedor de autenticación y base de datos donde
-        se almacenan tu cuenta y tu progreso. Actúa como encargado del tratamiento.</li>
+        se almacenan tu cuenta, tu progreso y el feedback que envíes. Actúa como encargado
+        del tratamiento.</li>
         <li><strong>Google</strong>: solo si eliges iniciar sesión con Google (OAuth).</li>
         <li><strong>Sentry</strong> (Functional Software, Inc.): recibe automáticamente
         tu dirección IP, tipo de navegador y el contexto técnico de cualquier error que
@@ -133,8 +161,8 @@
         enviamos tu email ni tu nombre.</li>
         <li><strong>Cloudflare Turnstile</strong> (Cloudflare, Inc.): verificación
         anti-bots en la pantalla de acceso (registro, inicio de sesión con email y
-        recuperación de contraseña), para frenar cuentas automatizadas. Solo se carga en
-        esa pantalla; Cloudflare recibe tu dirección IP y señales técnicas del navegador
+        recuperación de contraseña), para frenar cuentas automatizadas, y en el formulario
+        de feedback voluntario. Solo se carga en esa pantalla y al abrir ese formulario; Cloudflare recibe tu dirección IP y señales técnicas del navegador
         para distinguir personas de bots. No usa cookies de seguimiento ni de publicidad.
         Actúa como encargado del tratamiento.</li>
         <li><strong>jsDelivr</strong> (CDN) y <strong>Google Fonts</strong>: al cargar
@@ -161,7 +189,9 @@
 
       <h2>6. Conservación</h2>
       <p>Conservamos tus datos mientras tu cuenta exista. Si la eliminas (ver punto 7),
-      se eliminan tu cuenta y tu progreso asociado.</p>
+      se eliminan tu cuenta y tu progreso asociado. El feedback que hubieras enviado con
+      sesión deja de estar vinculado a tu usuario; si quieres que también se borre,
+      pídelo en la misma solicitud.</p>
 
       <h2>7. Tus derechos</h2>
       <p>Puedes ejercer tus derechos de acceso, rectificación, supresión, portabilidad,
@@ -185,7 +215,7 @@
     <!-- ==================== ENGLISH ==================== -->
     <div class="card" lang-block="en">
       <h1>Privacy Policy</h1>
-      <p class="updated">Last updated: November 16, 2026</p>
+      <p class="updated">Last updated: December 5, 2026</p>
 
       <p>MyCampus ISTQB is a free study platform for the ISTQB® Certified Tester
       Foundation Level v4.0 certification. This policy explains, honestly and without
@@ -219,6 +249,29 @@
       the ranking view itself; leaving deletes your entry immediately from our database
       (Supabase, EU region).</p>
 
+      <h3>Voluntary feedback</h3>
+      <p>The "Leave feedback" button (on the home page and inside the app) is optional:
+      nothing is stored unless you choose to send it. Each submission stores:</p>
+      <ul>
+        <li>your rating (1 to 5 stars), the type (opinion, bug or suggestion) and, if you
+        write one, your comment (up to 1000 characters);</li>
+        <li>the interface language and the screen you sent it from (for example, the home
+        page or the app view you were on) and the date;</li>
+        <li>your user ID, <em>only</em> if you send it while signed in (without a session,
+        the submission is anonymous);</li>
+        <li>a secretly salted <em>hash</em> of your IP address, used solely to limit how
+        many submissions come from the same connection and stop abuse. Your IP address
+        itself is never stored, and the hash cannot be turned back into it.</li>
+      </ul>
+      <p>This form is also protected by Cloudflare Turnstile (see section 4), which only
+      loads when you open it. Feedback is stored in the same database as the rest of your
+      data (Supabase, EU region, Paris) and nobody can read it from within the app: only the
+      project owner reviews it, to improve the platform. For a while after you send one
+      (an hour at most), your browser's local storage remembers that you just did, so the app doesn't
+      offer you another right away. If you want us to delete feedback you sent, write to the
+      contact address in section 1 (if you sent it without signing in, tell us roughly when
+      and what it said, so we can find it).</p>
+
       <p>We collect no payment data (the platform is free), use no analytics or
       advertising tools, build no commercial profiles, and never sell or share your
       data with third parties. We do use <strong>Sentry</strong>, a technical error
@@ -229,7 +282,10 @@
       <h2>3. Why, and on what legal basis</h2>
       <p>We use your data exclusively to provide the service you request:
       authenticating you and syncing your study progress across devices
-      (Art. 6(1)(b) GDPR: performance of the requested service).</p>
+      (Art. 6(1)(b) GDPR: performance of the requested service). Voluntary feedback is
+      processed with your consent, given when you send it (Art. 6(1)(a) GDPR), and the IP
+      hash that protects it on our legitimate interest in preventing abuse of the form
+      (Art. 6(1)(f) GDPR).</p>
 
       <h2>4. Where it's stored and who else is involved</h2>
       <ul>
@@ -238,7 +294,8 @@
         address and technical request data, as any web server does. It acts as a data
         processor.</li>
         <li><strong>Supabase</strong>: the authentication and database provider where
-        your account and progress are stored. It acts as a data processor.</li>
+        your account, progress and any feedback you send are stored. It acts as a data
+        processor.</li>
         <li><strong>Google</strong>: only if you choose to sign in with Google (OAuth).</li>
         <li><strong>Sentry</strong> (Functional Software, Inc.): automatically receives
         your IP address, browser type, and the technical context of any error that
@@ -246,7 +303,8 @@
         name.</li>
         <li><strong>Cloudflare Turnstile</strong> (Cloudflare, Inc.): anti-bot check on
         the sign-in screen (sign-up, email sign-in and password recovery), to stop
-        automated accounts. It only loads on that screen; Cloudflare receives your IP
+        automated accounts, and on the voluntary feedback form. It only loads on that
+        screen and when you open that form; Cloudflare receives your IP
         address and technical browser signals to tell people from bots. It does not use
         tracking or advertising cookies. It acts as a data processor.</li>
         <li><strong>jsDelivr</strong> (CDN) and <strong>Google Fonts</strong>: when the
@@ -271,7 +329,9 @@
 
       <h2>6. Retention</h2>
       <p>We keep your data for as long as your account exists. If you delete it (see
-      section 7), your account and associated progress are removed.</p>
+      section 7), your account and associated progress are removed. Feedback you sent while
+      signed in is no longer linked to your user; if you want it deleted too, ask for it
+      in the same request.</p>
 
       <h2>7. Your rights</h2>
       <p>You can exercise your rights of access, rectification, erasure, portability,

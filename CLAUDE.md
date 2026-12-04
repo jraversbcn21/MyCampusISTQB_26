@@ -23,8 +23,8 @@ Live in production at **https://mycampusistqb.vercel.app** (soft launch 2026-07-
   explicit license (default all-rights-reserved).
 - **No PR review workflow** — work happens as direct commits to `master` (the repo's actual
   practice; tracked here so an agent doesn't assume a branch/PR process that isn't there). Since
-  2026-08-16 a minimal CI exists: `.github/workflows/gates.yml` runs the 4 fast Node gates
-  (questions/content/runtime/contrast) on every push — a safety net for clones without the
+  2026-08-16 a minimal CI exists: `.github/workflows/gates.yml` runs the fast Node gates
+  (questions/content/runtime/contrast, plus feedback-fn since 2026-12-05: 5 in total) on every push — a safety net for clones without the
   pre-commit hook, NOT a deploy pipeline (deploys stay manual via Vercel CLI, push ≠ deploy).
   `validate-responsive.js` is deliberately not in CI (Playwright, manual pre-release step).
 - **Git history was rewritten on 2026-07-02** (`git filter-repo` + force-push) to purge the
@@ -75,7 +75,8 @@ Live at **https://mycampusistqb.vercel.app** — Vercel project `mycampusistqb` 
   **not** respect `.gitignore` when uploading. The very first production deploy (2026-07-20)
   publicly exposed the copyrighted PDFs in the local-only `ISTQB 2026/` folder (verified: a direct
   file URL returned 200). Fixed the same hour by adding `.vercelignore` (which also excludes
-  `docs/`, `scripts/`, `.githooks/`, `.claude/`, `CLAUDE.md` — nothing the browser needs),
+  `docs/`, `scripts/`, `.githooks/`, `.claude/`, `CLAUDE.md` and, since 2026-12-05, `supabase/`
+  (SQL and Edge Function source, deployed to Supabase, never to Vercel) — nothing the browser needs),
   redeploying, and **deleting the exposed deployment** (`vercel rm <deployment-url>`; verified 404
   afterward on both the production alias and the removed deployment's own URL).
 - **`privacy.html` declares Vercel** as the hosting processor (ES/EN, section 4) — hosting is a
@@ -198,15 +199,21 @@ anything.** Capture starts once `Monitoring.init()` runs, when `js/monitoring.js
 `<head>` supabase-js `<script>` itself, before `Monitoring.init()` has run, is not captured.
 Known and accepted (closing it would mean moving `config.js`/`monitoring.js` into `<head>` ahead
 of supabase-js) — don't describe Sentry as covering the whole page lifecycle without this caveat.
-The rest load near the end of `<body>`. **Since 2026-11-16 all 13 `<script src>` carry `defer`**
-(audit P1): they download in parallel with parsing, no longer block the landing's first render, and
+The rest load near the end of `<body>`. **Since 2026-11-16 every `<script src>` carries `defer`**
+(audit P1; 13 then, **14 since 2026-12-05** with `feedback.js`): they download in parallel with
+parsing, no longer block the landing's first render, and
 still **execute in document order** (head ones first) before `DOMContentLoaded`, which is what fires
-`Auth.init()`. Never switch any of them to `async` (breaks the order). Gate: `N30 P1` (all 13
-deferred + local order == harness `ORDER`).
+`Auth.init()`. Never switch any of them to `async` (breaks the order). Gate: `N30 P1` (all of them
+deferred, counted as `ORDER.length + 2` — the harness `ORDER` plus the two `<head>` CDN scripts —
+and local order == harness `ORDER`; adding a script means adding it to `ORDER`, nothing else).
 
 ```
-sentry-cdn (in <head>) → config.js → monitoring.js → i18n.js → content.js → questions.js → gamification.js → app.js → onboarding.js → avatar.js → sync.js → auth.js
+sentry-cdn (in <head>) → config.js → monitoring.js → i18n.js → content.js → questions.js → gamification.js → app.js → onboarding.js → avatar.js → sync.js → feedback.js → auth.js
 ```
+
+`feedback.js` sits before `auth.js` because `Auth.init()` calls `Feedback.init()`. `Feedback` is
+**not** in `_onAuthSuccess`'s required-globals list: if it fails to load, the app works without the
+button.
 
 **Do not reorder these.** Earlier modules are dependencies of later ones. In practice reordering
 the current scripts wouldn't break anything today (no top-level cross-dependencies) — the real
@@ -233,6 +240,7 @@ inconsistent (note `i18n` is lowercase, not `I18n`).
 | `i18n` | `js/i18n.js` | Spanish/English translations; all UI strings go through this |
 | `AvatarSelector` | `js/avatar.js` | Tester-personality avatar picker |
 | `Onboarding` | `js/onboarding.js` | First-run guided tour |
+| `Feedback` | `js/feedback.js` | Floating feedback button + modal (landing and app), posts to the `submit-feedback` Edge Function. Started by `Auth.init()` (see the feedback section at the end) |
 | *(data)* | `js/content.js` | Curriculum chapters, lessons, glossary |
 | *(data)* | `js/questions.js` | Exam question bank (120 questions) |
 
@@ -380,7 +388,7 @@ como red de seguridad complementaria a la reconciliación automática, no un sus
 - Default language is Spanish (`i18n.lang = 'es'`) — but since the 2026-07-25 landing,
   **first visit with no saved preference follows `navigator.language`** (non-`es*` browser →
   EN); a saved preference always wins. `privacy.html` replicates the same fallback inline.
-- Translations live in `TRANSLATIONS` in `js/i18n.js` — **269 keys**, all ES/EN paired, enforced by
+- Translations live in `TRANSLATIONS` in `js/i18n.js` — **290 keys**, all ES/EN paired, enforced by
   `scripts/verify-runtime.js` (parity, no used-but-undefined keys, no known hardcoded-language
   residues). The count grew over time: 160 after the 2026-07-04 remediation → 165 (2026-07-08 global
   search `gs_*`) → 170 (2026-07-14 a11y `data-i18n-aria` keys + `goto_question_aria`) → 174/175
@@ -390,7 +398,7 @@ como red de seguridad complementaria a la reconciliación automática, no un sus
   section further below) → 250 (2026-08-06 ranking global por XP, `nav_ranking` + claves `rk_*` — see
   the Ranking section further below) → 258 (2026-08-16 backup, claves `bk_*`) → 264 (2026-11-16
   auditoría, `pw_reset_*` + `auth_err_same_password`) → 268 (2026-11-16 Turnstile, `auth_captcha_*`
-  + `auth_err_captcha`/`auth_err_weak_password`) → 269 (2026-12-04 Navidad, `lp_xmas_note`).
+  + `auth_err_captcha`/`auth_err_weak_password`) → 269 (2026-12-04 Navidad, `lp_xmas_note`) → 290 (2026-12-05 botón de feedback, 21 claves `fb_*`).
 - `i18n.restore()` reads the saved language from localStorage (falling back to
   `navigator.language` on first visit, see above) and applies it; `i18n.setLang(lang)`
   sets + persists + applies. `Auth.init()` calls `restore()` before the login screen ever paints
@@ -485,7 +493,11 @@ about data handling (providers, storage region, retention) must stay accurate to
 it in the same commit as any change to sync, auth providers, storage, or third-party services (CDN,
 fonts, hosting), and bump its "last updated" date. Controller: Sid Maier
 (sidmaierlabs@gmail.com). Data residency: EU, West EU (Paris) Supabase region — no international-
-transfer clause needed.
+transfer clause needed. Since 2026-12-05 it also has a «Feedback voluntario» / «Voluntary feedback»
+`h3` under section 2 (exactly what the `feedback` table stores), the consent/legitimate-interest
+basis for it in section 3, Turnstile's scope widened to the feedback form in section 4, and the
+`on delete set null` consequence in section 6. **If the `feedback` columns, the cooldown or the
+Turnstile scope change, update those paragraphs in the same commit.**
 
 ### Backend (Supabase)
 
@@ -573,8 +585,12 @@ Load-bearing details:
   would wipe the icon if the attribute were on the `<a>`. A real bug the final review caught; the
   `N19` markup check now forbids `data-i18n` on the `<a>`. (In ≤768px the pill collapses to an
   icon-only 48px circle — see Lesson Flow & Mobile FAB for the accessible-name handling there.)
-- `.toast-container` was raised to `bottom: 80px` (today `calc(80px + env(safe-area-inset-bottom,
-  0px))`) so transient `aria-live` toasts stack **above** the persistent pill.
+- `.toast-container` was raised to `bottom: 80px` so transient `aria-live` toasts stack **above**
+  the persistent pill. **Since 2026-12-05 it sits at `calc(136px + env(safe-area-inset-bottom, 0px))`
+  (`144px` in ≤768px)**: the feedback button now stacks above the coffee pill (coffee 24px →
+  feedback 80px, 84px in ≤768 → toasts), so the toasts must clear both. The ≤768 override lives in
+  the FEEDBACK CSS section, after the base rule (wins by source order). See the feedback section at
+  the end.
 - Gate: the `N19` family in `scripts/verify-runtime.js`. `privacy.html` declares the outbound link
   (ES/EN, section 4).
 
@@ -662,7 +678,7 @@ blocker, not a warning.
 ## No Tests, No Linter
 
 There is no test suite or linter for the application itself — manual browser testing is the primary
-mechanism for UI changes. Five exceptions, all Node-only dev scripts never served to the browser:
+mechanism for UI changes. Six exceptions, all Node-only dev scripts never served to the browser:
 
 - **`scripts/validate-questions.js`** gates `js/questions.js` — see Question Bank Schema.
 - **`scripts/validate-content.js`** gates `CHAPTERS`/`LESSONS`/`GLOSSARY`/`FLASHCARDS` in
@@ -695,13 +711,24 @@ mechanism for UI changes. Five exceptions, all Node-only dev scripts never serve
   would never measure the longer Spanish strings. No-op dependency pattern: without Playwright it prints `SKIP: Playwright no disponible` and
   exits 0. **Deliberately outside the pre-commit hook** (slow, adds a dependency) — run it manually
   before any release and after any layout change. What it can't see without a browser is covered by
-  the `N20`/`N20b`/`N20c` families in `verify-runtime.js`.
+  the `N20`/`N20b`/`N20c` families in `verify-runtime.js`. Since 2026-12-05 it also checks the
+  feedback button (visible, ≥44px, inside the viewport and disjoint from `.bmc-fab`, hidden during
+  an exam) and its modal (no horizontal overflow at 320px, stars ≥44px), on the landing and in the
+  app.
+- **`scripts/verify-feedback-fn.js`** (2026-12-05) — gates the pure logic of the
+  `submit-feedback` Edge Function (`supabase/functions/submit-feedback/logic.mjs`: payload
+  validation, traps, rate-limit decision, Turnstile result check, CORS) by importing it from Node
+  with `import()` + `pathToFileURL`. No network, no database, no Deno. It does **not** cover
+  `index.ts` (Deno, needs the real Supabase/Cloudflare) — that is verified with `curl` after deploy
+  (see the feedback section at the end). Wired into the pre-commit hook (when anything under
+  `supabase/functions/` or the script itself is staged) and into CI.
 
 ```bash
 node scripts/validate-questions.js
 node scripts/validate-content.js
 node scripts/verify-runtime.js
 node scripts/validate-contrast.js
+node scripts/verify-feedback-fn.js
 node scripts/validate-responsive.js   # manual pre-release step, not in pre-commit
 bash scripts/verify-prod.sh           # post-deploy: prod serving, sensitive 404s, GitHub blob status
 ```
@@ -720,8 +747,11 @@ production failures; the GitHub-blob WARN does not fail the run. `.gitattributes
 **Pre-commit gate** version-controlled at `.githooks/pre-commit` — activate once per clone with
 `git config core.hooksPath .githooks` (the only per-clone setup this repo has). It validates the
 **staged** copy of the three gated files (`js/questions.js`, `js/content.js`, `css/styles.css`) and
-runs the runtime harness when `js/`, `index.html`, or the harness itself is staged; the commit is
-blocked on failure. `validate-responsive.js` is deliberately not in the hook.
+runs the runtime harness when `js/`, `index.html`, or the harness itself is staged, and
+`verify-feedback-fn.js` when `supabase/functions/` or that script is staged; the commit is
+blocked on failure. `validate-responsive.js` is deliberately not in the hook. CI
+(`.github/workflows/gates.yml`) runs the **5** fast Node gates (questions, content, runtime,
+contrast, feedback-fn) on every push.
 
 ## Reference Materials
 
@@ -1127,7 +1157,9 @@ Two usability defects reported on a real device after the mobile round. Spec/pla
   `.bmc-fab span`, **not** a dedicated class, because `N19` literally requires `<span
   data-i18n="bmc_label">`.
 - **`.lesson-actions` gains `padding-bottom: calc(72px + env(safe-area-inset-bottom, 0px))`** in
-  ≤768px (48px circle + 24px offset). Deliberately only on the lesson view.
+  ≤768px (48px circle + 24px offset). Deliberately only on the lesson view. **Since 2026-12-05 it
+  is `calc(132px + …)`**: the feedback circle stacks above the coffee one at 84px, so 84 + 48 = 132
+  keeps both off the lesson buttons at the end of the scroll (`N19`/`N21` updated to the new value).
 - **Presence guard in the CSS-order checks (`N19`/`N21`).** The "new rules come before the
   reduced-motion block" check used `cssSrc.indexOf(selector) < cssSrc.indexOf('@media
   (prefers-reduced-motion')`; if `selector` is absent, `indexOf` returns `-1` and `-1 < anything` is
@@ -1735,3 +1767,144 @@ Gate: familia **N33** en `verify-runtime.js` + pasada con reloj fijado en `valid
     con el drawer abierto (ya era así), así que allí solo se ven las luces.
 - **Para quitarla para siempre:** borrar el bloque CSS «Navidad», `#lpSnow`/`.lp-xmas-hat`/
   `.lp-xmas-note`/`.app-xmas-hat` del HTML, `_isXmasSeason`/`_applySeason` y sus tres llamadas, la clave i18n y N33.
+
+## Botón de feedback con antibot (2026-12-05)
+
+Botón flotante «Deja tu feedback» / «Leave feedback» con una ventana de valoración (1-5 estrellas
+obligatorias), tipo (opinión/bug/sugerencia) y comentario opcional (≤1000). Visible en la landing
+y en la app. Spec: `docs/superpowers/specs/2026-12-05-feedback-button-design.md`; plan:
+`docs/superpowers/plans/2026-12-05-feedback-button.md`. Commits `79b0f86` (backend), `595c73c`
+(IP), `f8ff209` (cliente), `41fc09b` (CSS), más el de esta documentación.
+
+**Estado en producción: código en `master`, AÚN NO ACTIVO.** Pendiente de los pasos de Jorge en
+Supabase (tabla + secretos + despliegue de la función) y del despliegue del cliente, en el orden de
+puesta en marcha de abajo. Hasta entonces producción no tiene el botón (el cliente no se ha
+desplegado). Actualizar esta línea tras la puesta en marcha.
+
+**Arquitectura:**
+
+```
+#fbFab → #feedback-modal (js/feedback.js) → POST {SUPABASE_URL}/functions/v1/submit-feedback
+   → Edge Function (supabase/functions/submit-feedback/index.ts + logic.mjs, service role)
+   → public.feedback (RLS activado y SIN políticas)
+```
+
+- **SQL:** `supabase/sql/2026-12-05-feedback.sql` (lo ejecuta Jorge en el SQL Editor). Columnas:
+  `id`, `created_at`, `user_id` (`references auth.users on delete set null`), `rating` 1-5,
+  `kind` (`opinion|bug|suggestion`), `comment` ≤1000, `lang` (`es|en`), `page` ≤30, `ip_hash`.
+  Nunca la IP.
+- **La tabla tiene RLS y NINGUNA política, a propósito (default-deny).** Ni `anon` ni
+  `authenticated` pueden leer ni escribir vía REST; la Edge Function, con la service role, es la
+  **única** que escribe. **Nunca añadir una política de `insert`** (ni de `select`): cualquier
+  cliente podría escribir directamente con la anon key y saltarse captcha, trampas y límites. La
+  verificación es la misma que en `user_progress`/`leaderboard`: `select * from pg_policies where
+  tablename = 'feedback';` → **0 filas**.
+- **Capas antibot de la función, en este orden** (lógica pura en `logic.mjs`, constantes
+  exportadas):
+  1. **Tamaño + validación estricta** → 400. Cuerpo ≤4096 bytes (leído con tope, sin cargarlo
+     entero). `rating` entero 1-5, `kind` de la lista, `comment` opcional ≤1000 tras `trim`
+     (vacío → `null`), `lang` `es|en`, `page` `^[a-z-]{1,30}$`, `captchaToken` 1-2048 chars, `hp`
+     string, `elapsedMs` número ≥0. Los campos desconocidos se ignoran (solo se copian los
+     conocidos).
+  2. **Trampas** → **200 falso sin guardar** (el bot no aprende que lo han cazado): honeypot `hp`
+     no vacío, o `elapsedMs < 3000` (`MIN_ELAPSED_MS`, ms desde que se abrió la ventana).
+  3. **Turnstile en servidor** → 403 `{error:'captcha'}`: `siteverify` con `TURNSTILE_SECRET` y
+     `remoteip`; exige `success`, `hostname` en `ALLOWED_HOSTNAMES` y `action === 'feedback'` (un
+     token del formulario de acceso no vale aquí). Timeout de 8 s; Cloudflare caído = captcha no
+     superado.
+  4. **Límites** (cuatro `count` con `head: true`; un fallo de consulta → 500, *fail closed*):
+     cortacircuitos global **≥200 envíos/hora → 503** (va primero, gana a cualquier 429); por
+     `ip_hash` **10/24 h → 429 con `retryAfterSec` 3600** y **1/10 min → 429 con 600**; por
+     `user_id` (solo con sesión) **1/10 min → 429 con 600**. El 429 lleva también la cabecera
+     `Retry-After`. Nota: el tope diario devuelve 1 h de espera, no lo que queda de las 24 h; el
+     servidor vuelve a decir 429 si se reintenta antes.
+  5. **Inserción** con la service role.
+- **IP del cliente: `cf-connecting-ip` primero**, luego `x-real-ip`, y el primer valor de
+  `x-forwarded-for` solo como último respaldo (fix `595c73c`). **El primer valor de XFF lo escribe
+  el propio cliente:** un bot podía rotar IPs falsas y esquivar el límite por IP.
+  `cf-connecting-ip` lo pone Cloudflare, que va delante de Supabase, y no es falsificable. No
+  "simplificar" volviendo a XFF. Se guarda solo `sha256(ip + IP_HASH_SALT)` en hex.
+- **`user_id` solo del token de sesión, nunca del cuerpo.** La función hace `auth.getUser(bearer)`
+  si el bearer no es la anon key; con la anon key el envío es anónimo. El cliente nunca manda
+  `user_id`, y si lo mandara se ignoraría (validación de la capa 1). `verify_jwt` queda activado
+  (por defecto): la anon key y el token de sesión son JWT.
+- **Secretos, solo en Supabase** (Edge Functions → Secrets, nunca en el repo): `TURNSTILE_SECRET`
+  (la misma secret key del widget que ya usa Auth) e `IP_HASH_SALT` (aleatorio). Opcionales:
+  `ALLOWED_ORIGINS` (por defecto `https://mycampusistqb.vercel.app,http://localhost:8000`) y
+  `ALLOWED_HOSTNAMES` (por defecto `mycampusistqb.vercel.app`), listas separadas por comas.
+  `SUPABASE_URL`/`SUPABASE_ANON_KEY`/`SUPABASE_SERVICE_ROLE_KEY` los inyecta Supabase. Si falta
+  alguno obligatorio, la función responde 500 y solo registra el nombre del problema, nunca
+  valores. CORS solo refleja orígenes de la lista.
+- **Cliente (`js/feedback.js`, global `Feedback`):** botón `#fbFab` y ventana `#feedback-modal`
+  **a nivel de `<body>`, justo después de `#app-container`** (fuera de `#auth-screen` y de
+  `#app-container`, para existir en los dos). Lo arranca `Auth.init()` (que corre siempre, con y
+  sin sesión) con `if (typeof Feedback !== 'undefined') Feedback.init()`; `init()` es idempotente.
+  Icono `#i-message` en el sprite. Honeypot `#fbHp` (`name="website"`, `tabindex="-1"`,
+  `aria-hidden`, fuera de pantalla). Turnstile propio en `#fbCaptcha` (`action: 'feedback'`, tema
+  `dark` en la landing o el `data-theme` del `<body>` en la app, `compact` si el formulario mide
+  <300px), cargado **solo al abrir la ventana**; si la tarjeta de acceso ya inyectó el script de
+  Cloudflare, lo reutiliza: **nunca se inyecta dos veces**. Token de un solo uso: se resetea tras
+  cada envío, salga como salga. El CSP no cambió (Supabase y Turnstile ya estaban permitidos).
+- **El resultado se muestra DENTRO de la ventana, nunca con toasts.** `#toastContainer` vive
+  dentro de `#app-container`, que está en `display:none` en la landing: un toast ahí no lo vería
+  nadie. Por eso existen el estado `#fbDone` («¡Gracias!» / «espera N min») y el mensaje inline
+  `#fbMsg` (`role="alert"`). 200 → gracias + enfriamiento de 10 min; 429 → espera con
+  `retryAfterSec` (o `Retry-After`) + enfriamiento de ese tiempo; 403 → `fb_captcha_failed`;
+  400/500/503/red → `fb_error` y el formulario conserva lo escrito. Los textos van por
+  `textContent`, nunca `innerHTML`.
+- **`Feedback` registra su propio keydown** en la ventana (Escape con `stopPropagation`, trampa de
+  Tab) y en los dos radiogroups (estrellas y tipo: flechas, Home/End, Espacio/Enter, roving
+  tabindex). El keydown delegado de `App` se registra en `App.init()`, que **no corre en la
+  landing**: depender de él dejaría la ventana sin teclado sin sesión. El `stopPropagation` evita
+  que, en la app, ese handler delegado cierre también el drawer.
+- **`body.auth-visible`**: la ponen `Auth._showAuthScreen()` y la ruta de fallo de carga
+  (`_showLoadFailure`), la quita `_hideAuthScreen()`. Feedback la usa para saber si está en la
+  landing (`page: 'landing'`, si no `App.currentView`) y el CSS para bajar el botón a 24px (en la
+  landing no hay café, que vive dentro de `#app-container`).
+- **Enfriamiento local: clave `mycampus_feedback_until`** (ms epoch, con try/catch). Es **solo
+  experiencia de usuario** (botón con `aria-disabled="true"` + clase `fb-cooling`, atenuado; nunca
+  `disabled` real, para que el clic siga llegando y explique la espera). Se borra con limpiar el
+  navegador: **el límite real es el del servidor.** No mover límites al cliente.
+- **Posiciones (CSS):** apilado abajo-derecha en la app: café `24px` (44 de alto; círculo de 48 en
+  ≤768) → feedback `80px` (24 + 44 + 12 de aire; `84px` en ≤768 = 24 + 48 + 12) → toasts. Por eso
+  `.toast-container` subió de 80px a **136px** (**144px** en ≤768) y el colchón de
+  `.lesson-actions` en ≤768 de 72px a **132px** (84 + 48), para que ni los toasts ni los botones de
+  la lección queden bajo los dos círculos. En la landing (`body.auth-visible .fb-fab`) baja a
+  `24px`. Oculto en examen (`body.exam-active .fb-fab`). Fondo `--primary-dark` + blanco (5.83:1,
+  mismo par que `.bmc-fab`). Toda nueva pieza fija abajo-derecha debe re-sumar esta pila.
+- **Sección CSS `/* ===== FEEDBACK (2026-12-05) ===== */`** va **justo después del bloque móvil de
+  `.bmc-fab`** y antes de reduced-motion → `:focus-visible`, que siguen siendo el tail. El override
+  ≤768 de `.fb-fab` y del `.toast-container` vive dentro de esa sección, *después* de sus reglas
+  base (misma especificidad: gana por orden, lección `.bmc-fab`). Las reglas de la ventana llevan
+  prefijo `#feedback-modal` (especificidad de id, lección avatar/celebration/ranking).
+  `validate-contrast.js` ganó dos pares (`text2` y `text3` sobre `surface2`: tipo no marcado y
+  placeholder).
+- **Orden de puesta en marcha — no invertir:**
+  1. Jorge: ejecutar el SQL y comprobar `pg_policies` → 0 filas; crear los secretos
+     `TURNSTILE_SECRET` e `IP_HASH_SALT`.
+  2. Desplegar la función y probarla con `curl`: sin captcha → 403; `POST /rest/v1/feedback` con
+     la anon key → rechazado (RLS); trampa → 200 sin fila nueva.
+  3. Desplegar el cliente (Vercel), `verify-prod.sh`, y un envío real en la landing y otro con
+     sesión.
+
+  Al revés (cliente antes que función/tabla/secretos) el botón se ve y **falla en cada envío**.
+  Para apagarlo en una emergencia basta con que la función responda error (o borrarla): el cliente
+  muestra `fb_error` y la app sigue funcionando.
+- **Desplegar la función:** la CLI de Supabase no está instalada. `npx supabase login` y después
+  `npx supabase functions deploy submit-feedback` desde la raíz del repo, o el editor de funciones
+  del panel (hay que subir **los dos** ficheros, `index.ts` y `logic.mjs`: `index.ts` importa el
+  segundo). supabase-js fijado a `npm:@supabase/supabase-js@2.110.0`, la misma versión que el
+  cliente. `supabase/` está en `.vercelignore`: nunca se sirve desde Vercel.
+- **Leer el feedback:** solo desde el panel de Supabase (Table Editor → `feedback`, o SQL Editor,
+  p. ej. `select created_at, rating, kind, comment, lang, page, user_id from feedback order by
+  created_at desc;`). No hay aviso por email ni vista en la app, por diseño.
+- **Privacidad:** `privacy.html` ES/EN tiene la sección «Feedback voluntario» / «Voluntary
+  feedback» (ver Privacy Policy arriba).
+- **Gates:** familia **N34** en `verify-runtime.js` (i18n `fb_*` pareadas; markup fuera de
+  `#app-container`/`#auth-screen`, dialog, honeypot, `#i-message`, script entre sync y auth;
+  comportamentales con `loadApp()` y `opts.fetchImpl`: sin estrellas no hay `fetch`, payload sin
+  `user_id` y con `captchaToken`/`hp`/`elapsedMs`, 200/429/403, enfriamiento que sobrevive a una
+  recarga y caduca, `textContent`, `auth-visible`; CSS anclado a reglas reales) + **N30 P1** con
+  `ORDER.length + 2` + **`scripts/verify-feedback-fn.js`** (lógica de `logic.mjs`, en pre-commit y
+  CI) + los checks de feedback en `validate-responsive.js` (manual). `index.ts` (Deno) no tiene
+  gate local: se verifica con los `curl` del paso 2.
