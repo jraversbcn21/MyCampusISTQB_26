@@ -380,7 +380,7 @@ como red de seguridad complementaria a la reconciliación automática, no un sus
 - Default language is Spanish (`i18n.lang = 'es'`) — but since the 2026-07-25 landing,
   **first visit with no saved preference follows `navigator.language`** (non-`es*` browser →
   EN); a saved preference always wins. `privacy.html` replicates the same fallback inline.
-- Translations live in `TRANSLATIONS` in `js/i18n.js` — **268 keys**, all ES/EN paired, enforced by
+- Translations live in `TRANSLATIONS` in `js/i18n.js` — **269 keys**, all ES/EN paired, enforced by
   `scripts/verify-runtime.js` (parity, no used-but-undefined keys, no known hardcoded-language
   residues). The count grew over time: 160 after the 2026-07-04 remediation → 165 (2026-07-08 global
   search `gs_*`) → 170 (2026-07-14 a11y `data-i18n-aria` keys + `goto_question_aria`) → 174/175
@@ -390,7 +390,7 @@ como red de seguridad complementaria a la reconciliación automática, no un sus
   section further below) → 250 (2026-08-06 ranking global por XP, `nav_ranking` + claves `rk_*` — see
   the Ranking section further below) → 258 (2026-08-16 backup, claves `bk_*`) → 264 (2026-11-16
   auditoría, `pw_reset_*` + `auth_err_same_password`) → 268 (2026-11-16 Turnstile, `auth_captcha_*`
-  + `auth_err_captcha`/`auth_err_weak_password`).
+  + `auth_err_captcha`/`auth_err_weak_password`) → 269 (2026-12-04 Navidad, `lp_xmas_note`).
 - `i18n.restore()` reads the saved language from localStorage (falling back to
   `navigator.language` on first visit, see above) and applies it; `i18n.setLang(lang)`
   sets + persists + applies. `Auth.init()` calls `restore()` before the login screen ever paints
@@ -1692,3 +1692,34 @@ y la racha volvió a 1. Reproducido con los módulos reales y cerrado. Gate: fam
   la siguiente acción que la toque.
 - Arnés: `loadApp()` expone ahora también `AvatarSelector` y `Onboarding` para poder stubearlos y
   recorrer la rama de arranque real de `_onAuthSuccess` (con `App.init` stubeado).
+
+## Decoración navideña de la landing (2026-12-04)
+
+Nevada, gorro de Papá Noel en el logo, banda «¡Felices fiestas!» y luces en el borde del hero,
+**solo en la landing** (`#auth-screen`) y **solo del 1 al 25 de diciembre**, hora local del
+visitante, **cada año**: el 26 se apaga sola y vuelve el 1-dic siguiente sin tocar código.
+Gate: familia **N33** en `verify-runtime.js` + pasada con reloj fijado en `validate-responsive.js`.
+
+- **Interruptor único: la clase `xmas` en `#auth-screen`.** `Auth._isXmasSeason(date)` (pura) y
+  `Auth._applySeason()` en `js/auth.js`, llamada desde `_showAuthScreen()` **y desde
+  `_showLoadFailure()`** (la ruta de CDN caído no pasa por `_showAuthScreen` y la landing sigue
+  visible). Va en `auth.js` y no en un módulo nuevo para no tocar la cadena de 13 `defer` (N30 P1).
+- **Todo el adorno vive en el HTML/CSS, oculto por defecto** (`.lp-snow, .lp-xmas-hat,
+  .lp-xmas-note { display: none }`) y visible solo bajo `#auth-screen.xmas`: fuera de fechas o sin
+  JS no se ve nada. CSS en la sección de la landing (tras `.lp-lede`), nunca en el tail.
+- **Nieve:** ~28 `<span class="lp-flake">` generados por JS en `#lpSnow` (capa `fixed`,
+  `overflow: hidden`, `pointer-events: none`, `aria-hidden`) con estilos inline aleatorios
+  (la CSP ya permite `style-src 'unsafe-inline'`). Círculos CSS, no emojis (N17). Con
+  `prefers-reduced-motion: reduce` **no se genera ni un copo** (el resto, estático, sí se ve).
+  Reabrir la landing no duplica copos; fuera de fechas se vacía.
+- **Gorro:** SVG inline multicolor en `.lp-brand-icon` (no va al sprite `#i-*`, que es
+  `currentColor`). **Luces:** `#auth-screen.xmas .lp-hero::before` con `radial-gradient`
+  repetidos, estáticas.
+- **Banda:** `lp_xmas_note` (ES/EN), color `#F6C2C2`: 12.5:1 sobre `--lp-bg` y 10.9:1 sobre el
+  tono más claro del degradado del hero, verificado a mano (`validate-contrast.js` no ve la landing).
+- **`validate-responsive.js` fija el reloj** (`page.clock.setFixedTime`) en 10-dic (320/1195:
+  decoración presente, sin overflow, submit y CTA reciben el clic a través de la nieve) y en 26-dic
+  (375: nada visible), así el gate no depende del día en que se ejecute. Ojo al medir con
+  `scrollIntoView` en la landing: `html { scroll-behavior: smooth }` exige `behavior: 'instant'`.
+- **Para quitarla para siempre:** borrar el bloque CSS «Navidad», `#lpSnow`/`.lp-xmas-hat`/
+  `.lp-xmas-note` del HTML, `_isXmasSeason`/`_applySeason` y sus dos llamadas, la clave i18n y N33.

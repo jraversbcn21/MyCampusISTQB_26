@@ -235,10 +235,47 @@ const Auth = {
     document.getElementById('auth-screen').style.display = 'block';
     document.getElementById('app-container').style.display = 'none';
     this._loadCaptcha();
+    this._applySeason();
     // F1 (review final 2026-07-25): tras logout/expiración el scroll queda a
     // media página (heredado de la vista anterior) y la tarjeta de acceso
     // fuera de vista. Mismo patrón de guard que advanceLesson en js/app.js.
     if (typeof window.scrollTo === 'function') window.scrollTo(0, 0);
+  },
+
+  /* ===== DECORACIÓN NAVIDEÑA DE LA LANDING (2026-12-04) =====
+     Interruptor único: la clase `xmas` en #auth-screen. Todo el adorno vive
+     oculto en index.html/styles.css salvo bajo `#auth-screen.xmas`, así que
+     fuera de fechas (o sin JS) no se ve nada. Ventana: 1–25 de diciembre en
+     hora local del visitante, cada año; el 26 se apaga sola. Gate: N33. */
+  _isXmasSeason(date = new Date()) {
+    return date.getMonth() === 11 && date.getDate() <= 25;
+  },
+
+  _applySeason(date) {
+    const screen = document.getElementById('auth-screen');
+    if (!screen) return;
+    const on = this._isXmasSeason(date);
+    screen.classList.toggle('xmas', on);
+    const snow = document.getElementById('lpSnow');
+    if (!snow) return;
+    if (!on) { snow.innerHTML = ''; return; }
+    if (snow.innerHTML) return; // ya nevando: reabrir la landing no duplica copos
+    // Reduced motion: ni un copo (mismo criterio que el confetti del diploma).
+    const reduce = typeof window.matchMedia === 'function'
+      && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduce) return;
+    let html = '';
+    for (let i = 0; i < 28; i++) {
+      const size = (3 + Math.random() * 5).toFixed(1);
+      const left = (Math.random() * 100).toFixed(2);
+      const dur = (9 + Math.random() * 9).toFixed(1);
+      const delay = (-Math.random() * 18).toFixed(1); // negativo: la pantalla ya arranca con nieve
+      const drift = Math.round(-40 + Math.random() * 80);
+      const op = (0.35 + Math.random() * 0.5).toFixed(2);
+      html += `<span class="lp-flake" style="left:${left}%;width:${size}px;height:${size}px;`
+        + `animation-duration:${dur}s;animation-delay:${delay}s;opacity:${op};--drift:${drift}px"></span>`;
+    }
+    snow.innerHTML = html;
   },
 
   _hideAuthScreen() {
@@ -486,6 +523,8 @@ const Auth = {
     this._showMessage(msg, 'error');
     document.getElementById('authSubmit').disabled = true;
     document.getElementById('authGoogle').disabled = true;
+    // La landing sigue visible en esta ruta (no pasa por _showAuthScreen).
+    this._applySeason();
   },
 
   _setLoading(loading) {

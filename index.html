@@ -82,9 +82,11 @@
        estático es modo registro (tab activo, submit "Crear cuenta", fieldName
        visible, authForgot oculto) — auth.js Task 4 pone _mode:'register' a juego. -->
   <div id="auth-screen">
+    <!-- Navidad (1–25 dic, ver Auth._applySeason): oculto salvo bajo #auth-screen.xmas -->
+    <div id="lpSnow" class="lp-snow" aria-hidden="true"></div>
     <header class="lp-header">
       <div class="lp-brand">
-        <span class="lp-brand-icon"><svg class="icon" aria-hidden="true"><use href="#i-graduation-cap"/></svg></span>
+        <span class="lp-brand-icon"><svg class="icon" aria-hidden="true"><use href="#i-graduation-cap"/></svg><svg class="lp-xmas-hat" viewBox="0 0 24 20" aria-hidden="true" focusable="false"><path d="M3 15 C6 6 12 1 19 4 L21 10 C17 7 13 9 11 15 Z" fill="#D93A3A"/><rect x="1" y="14" width="13" height="4.5" rx="2.25" fill="#F4F4F8"/><circle cx="21" cy="11" r="2.6" fill="#F4F4F8"/></svg></span>
         <span class="lp-wordmark">MyCampus</span>
       </div>
       <div class="lp-header-right">
@@ -101,6 +103,7 @@
       <span class="lp-badge" data-i18n="lp_badge">ISTQB FOUNDATION LEVEL · SYLLABUS V4.0</span>
       <h1 class="lp-h1" data-i18n="lp_h1">Todo lo que necesitas para aprobar, en un solo lugar.</h1>
       <p class="lp-lede" data-i18n="lp_lede">Teoría, práctica y exámenes simulados con tiempo siguiendo el syllabus oficial, en español e inglés.</p>
+      <p class="lp-xmas-note" data-i18n="lp_xmas_note">¡Felices fiestas! Aprovecha las vacaciones para preparar tu certificación.</p>
 
       <div class="auth-card" id="acceso">
         <div class="auth-tabs">

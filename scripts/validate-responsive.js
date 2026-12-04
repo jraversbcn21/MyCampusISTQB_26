@@ -456,6 +456,56 @@ const measureDoc = () => {
       assert(1195, 'landing desktop sin scroll horizontal', m.sw <= m.cw, `sw=${m.sw} cw=${m.cw}`);
       await ctxDesk.close();
     }
+
+    /* ---- Landing navideña (2026-12-04, N33): reloj FIJADO para que el gate no
+       dependa del día en que se ejecuta. 10-dic → decoración activa: sin
+       overflow, nieve presente y sin interceptar clics. 26-dic → nada. ---- */
+    for (const [label, when, width] of [
+      ['xmas', new Date(2026, 11, 10, 12), 320], ['xmas', new Date(2026, 11, 10, 12), 1195],
+      ['post-xmas', new Date(2026, 11, 26, 12), 375],
+    ]) {
+      const ctxX = await browser.newContext({ viewport: { width, height: 720 }, locale: 'es-ES',
+        hasTouch: width < 768, isMobile: width < 768 });
+      await ctxX.route('**/*', route => {
+        let host = '';
+        try { host = new URL(route.request().url()).hostname; } catch (e) {}
+        return host === '127.0.0.1' ? route.continue() : route.abort();
+      });
+      const pX = await ctxX.newPage();
+      await pX.clock.setFixedTime(when);
+      await pX.goto(base, { waitUntil: 'domcontentloaded' });
+      await pX.waitForTimeout(150);
+      const x = await pX.evaluate(() => {
+        const at = (id) => {
+          const el = document.getElementById(id);
+          if (!el) return false;
+          el.scrollIntoView({ block: 'center', behavior: 'instant' }); // html tiene scroll-behavior: smooth
+          const b = el.getBoundingClientRect();
+          return document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2) === el;
+        };
+        const hat = document.querySelector('.lp-xmas-hat');
+        return {
+          on: document.getElementById('auth-screen').classList.contains('xmas'),
+          flakes: document.querySelectorAll('.lp-flake').length,
+          snowVisible: getComputedStyle(document.getElementById('lpSnow')).display !== 'none',
+          hatVisible: !!hat && getComputedStyle(hat).display !== 'none',
+          noteVisible: getComputedStyle(document.querySelector('.lp-xmas-note')).display !== 'none',
+          sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth,
+          clickSubmit: at('authSubmit'), clickCta: at('lpCtaBtn'),
+        };
+      });
+      if (label === 'xmas') {
+        assert(width, 'navidad: decoración activa (clase, copos, gorro, banda)',
+          x.on && x.flakes > 0 && x.snowVisible && x.hatVisible && x.noteVisible, JSON.stringify(x));
+        assert(width, 'navidad: sin scroll horizontal', x.sw <= x.cw, `sw=${x.sw} cw=${x.cw}`);
+        assert(width, 'navidad: la nieve no intercepta clics (submit y CTA reciben el punto)',
+          x.clickSubmit && x.clickCta, JSON.stringify(x));
+      } else {
+        assert(width, 'navidad caducada (26-dic): sin decoración',
+          !x.on && x.flakes === 0 && !x.snowVisible && !x.hatVisible && !x.noteVisible, JSON.stringify(x));
+      }
+      await ctxX.close();
+    }
   } finally {
     await browser.close();
     server.close();

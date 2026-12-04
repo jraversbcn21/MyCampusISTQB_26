@@ -2612,6 +2612,60 @@ const SAMPLE_Q = {
       /setTimeout\(\(\) => \{\s*if \(this\.state\.streak > 1\)/.test(appSrc));
   }
 
+  /* ---- N33: decoración navideña de la landing (1–25 dic, 2026-12-04) ---- */
+  {
+    const ctx = loadApp();
+    const { Auth } = ctx;
+    const d = (m, day, h = 12, min = 0) => new Date(2026, m, day, h, min);
+    check('N33 fecha: activa del 1 al 25 de diciembre (bordes incluidos)',
+      Auth._isXmasSeason(d(11, 1, 0, 0)) && Auth._isXmasSeason(d(11, 25, 23, 59))
+      && Auth._isXmasSeason(d(11, 4)));
+    check('N33 fecha: apagada el 26-dic, el 30-nov y en enero (también otros años)',
+      !Auth._isXmasSeason(d(11, 26, 0, 0)) && !Auth._isXmasSeason(d(10, 30))
+      && !Auth._isXmasSeason(d(0, 2)) && Auth._isXmasSeason(new Date(2031, 11, 20)));
+
+    const screen = ctx.document.getElementById('auth-screen');
+    const snow = ctx.document.getElementById('lpSnow');
+    Auth._applySeason(d(11, 4));
+    const flakes = (snow.innerHTML.match(/class="lp-flake"/g) || []).length;
+    check('N33 activa: clase xmas en #auth-screen y copos generados', screen.classList.contains('xmas') && flakes > 0);
+    const first = snow.innerHTML;
+    Auth._applySeason(d(11, 4));
+    check('N33 activa: reabrir la landing no duplica los copos', snow.innerHTML === first);
+    Auth._applySeason(d(11, 26));
+    check('N33 caducada: el 26 se quita la clase y se vacía la nieve',
+      !screen.classList.contains('xmas') && snow.innerHTML === '');
+
+    ctx.window.matchMedia = (q) => ({ matches: /reduce/.test(q) });
+    Auth._applySeason(d(11, 10));
+    check('N33 reduced-motion: decoración estática sí, copos no',
+      screen.classList.contains('xmas') && snow.innerHTML === '');
+
+    const es = ctx.TRANSLATIONS.es.lp_xmas_note, en = ctx.TRANSLATIONS.en.lp_xmas_note;
+    check('N33 i18n: lp_xmas_note en ES y EN', !!es && !!en && es !== en);
+
+    const authSrc = fs.readFileSync(path.join(ROOT, 'js', 'auth.js'), 'utf8');
+    check('N33 cableado: _showAuthScreen y la ruta de fallo de carga llaman a _applySeason',
+      /_showAuthScreen\(\) \{[\s\S]{0,300}?this\._applySeason\(\)/.test(authSrc)
+      && /_showLoadFailure\(\) \{[\s\S]{0,600}?this\._applySeason\(\)/.test(authSrc));
+    const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+    check('N33 markup: #lpSnow y el gorro con aria-hidden, banda con data-i18n',
+      /id="lpSnow" class="lp-snow" aria-hidden="true"/.test(html)
+      && /class="lp-xmas-hat"[^>]*aria-hidden="true"/.test(html)
+      && /class="lp-xmas-note" data-i18n="lp_xmas_note"/.test(html));
+    const css = fs.readFileSync(path.join(ROOT, 'css', 'styles.css'), 'utf8');
+    check('N33 css: decoración oculta por defecto fuera de .xmas',
+      /\.lp-snow,\s*\.lp-xmas-hat,\s*\.lp-xmas-note \{ display: none; \}/.test(css));
+    const snowRule = (css.match(/#auth-screen\.xmas \.lp-snow \{[^}]*\}/) || [''])[0];
+    check('N33 css: la nieve no intercepta clics ni desborda (pointer-events none, overflow hidden)',
+      /pointer-events: none/.test(snowRule) && /overflow: hidden/.test(snowRule));
+    const heroLights = (css.match(/#auth-screen\.xmas \.lp-hero::before \{[^}]*\}/) || [''])[0];
+    check('N33 css: las luces del hero no interceptan clics', /pointer-events: none/.test(heroLights));
+    check('N33 css: la sección navideña va antes del bloque reduced-motion (no en el tail)',
+      css.search(/#auth-screen\.xmas \.lp-snow \{/) > 0
+      && css.search(/#auth-screen\.xmas \.lp-snow \{/) < css.indexOf('@media (prefers-reduced-motion: reduce)'));
+  }
+
   /* ---- N5 + P5: chequeos estáticos de i18n ---- */
   {
     const ctx = loadApp();

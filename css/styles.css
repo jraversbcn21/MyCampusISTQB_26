@@ -1726,6 +1726,78 @@ body {
   margin: 0;
 }
 
+/* ---- Navidad (2026-12-04): 1–25 dic, interruptor #auth-screen.xmas ----
+   Ver Auth._applySeason (js/auth.js). Todo oculto por defecto; nada de esto
+   intercepta clics (pointer-events: none). Copos sin emojis (gate N17) y sin
+   media queries (decisión de la landing). Gate: N33. */
+.lp-snow,
+.lp-xmas-hat,
+.lp-xmas-note { display: none; }
+
+#auth-screen.xmas .lp-snow {
+  display: block;
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 50;
+}
+.lp-flake {
+  position: absolute;
+  top: 0;
+  border-radius: 50%;
+  background: #F4F4FF;
+  box-shadow: 0 0 6px rgba(244,244,255,.6);
+  animation-name: lp-snowfall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  will-change: transform;
+}
+@keyframes lp-snowfall {
+  from { transform: translate3d(0, -12px, 0); }
+  to   { transform: translate3d(var(--drift, 0px), 105vh, 0); }
+}
+
+.lp-brand-icon { position: relative; }
+#auth-screen.xmas .lp-xmas-hat {
+  display: block;
+  position: absolute;
+  width: 20px;
+  height: 17px;
+  top: -11px;
+  left: -5px;
+  transform: rotate(-14deg);
+  pointer-events: none;
+}
+
+#auth-screen.xmas .lp-xmas-note {
+  display: block;
+  margin: 0;
+  font-size: clamp(14px, 1.5vw, 16px);
+  font-weight: 600;
+  color: #F6C2C2;
+}
+
+.lp-hero { position: relative; }
+#auth-screen.xmas .lp-hero::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 26px;
+  pointer-events: none;
+  background:
+    radial-gradient(circle at 15px 14px, #FF6B6B 0 4px, transparent 5px),
+    radial-gradient(circle at 45px 14px, #FFD166 0 4px, transparent 5px),
+    radial-gradient(circle at 75px 14px, #6FD99A 0 4px, transparent 5px),
+    radial-gradient(circle at 105px 14px, #6CC4FF 0 4px, transparent 5px),
+    linear-gradient(to bottom, transparent 8px, rgba(199,199,219,.28) 8px, rgba(199,199,219,.28) 9px, transparent 9px);
+  background-size: 120px 26px, 120px 26px, 120px 26px, 120px 26px, 100% 26px;
+  background-repeat: repeat-x;
+  opacity: .85;
+}
+
 /* ---- Tarjeta de acceso (mismas clases que usa auth.js) ---- */
 .auth-card {
   width: 100%;
