@@ -294,6 +294,12 @@ const App = {
     this.saveState();
     if (selected === correct) {
       this.addXP(20, i18n.t('daily_challenge_completed_activity'));
+    } else {
+      // Responder el reto cuenta como día de estudio aunque se falle
+      // (2026-12-04): antes solo addXP actualizaba la racha. Gate: N32.
+      this.updateStreakAndDate();
+      this.checkAchievements();
+      this.updateSidebar();
     }
   },
 
@@ -1901,9 +1907,13 @@ const App = {
 
     // Welcome streak
     this.updateStreakAndDate();
-    if (this.state.streak > 1) {
-      setTimeout(() => this.showToast(`🔥 ${escapeHtml(this.state.streak)} ${i18n.t('streak_label')} — ${i18n.t('streak_keep_going')}`, 'success'), 1000);
-    }
+    // La condición se evalúa al disparar (1s), no aquí: para entonces la nube
+    // suele haber llegado y la racha mostrada es la ya reconciliada (N32).
+    setTimeout(() => {
+      if (this.state.streak > 1) {
+        this.showToast(`🔥 ${escapeHtml(this.state.streak)} ${i18n.t('streak_label')} — ${i18n.t('streak_keep_going')}`, 'success');
+      }
+    }, 1000);
 
     // Drawer móvil (2026-07-21): en móvil el sidebar arranca cerrado (fuera de
     // pantalla) pero sus focusables seguían siendo tabulables — inert inicial.

@@ -313,6 +313,11 @@ const Auth = {
         if (this._shouldApplyCloud(cloudState, preInitLocalTs > 0,
               (App.state && App.state._updatedAt) || 0, postInitTs)) {
           App.state = cloudState;
+          // Racha (2026-12-04): el cálculo de App.init se hizo sobre la copia
+          // local y acaba de pisarlo la nube (que aún trae la fecha de estudio
+          // anterior) — recalcular sobre el estado aplicado o el día de hoy
+          // no cuenta y al día siguiente la racha vuelve a 1. Gate: N32.
+          App.updateStreakAndDate();
           App.updateSidebar();
           const examEl = document.getElementById('examMode');
           const examRunning = examEl && examEl.style.display === 'block';
@@ -345,10 +350,12 @@ const Auth = {
       Sync.loadState(user.id, preInitLocalTs).then(cloudState => {
         if (this._importedInWindow) return; // import explícito en la ventana: gana
         App.state = cloudState || App.loadState();
+        App.updateStreakAndDate(); // ver rama de arranque (N32)
         App.updateSidebar();
         App.navigate(App.currentView || 'dashboard');
       }).catch(() => {
         App.state = App.loadState();
+        App.updateStreakAndDate();
         App.updateSidebar();
         App.navigate(App.currentView || 'dashboard');
       }).finally(() => {

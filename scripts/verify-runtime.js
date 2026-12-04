@@ -153,6 +153,8 @@ function loadApp(opts = {}) {
     App: typeof App !== 'undefined' ? App : undefined,
     Auth: typeof Auth !== 'undefined' ? Auth : undefined,
     Sync: typeof Sync !== 'undefined' ? Sync : undefined,
+    AvatarSelector: typeof AvatarSelector !== 'undefined' ? AvatarSelector : undefined,
+    Onboarding: typeof Onboarding !== 'undefined' ? Onboarding : undefined,
     Monitoring: typeof Monitoring !== 'undefined' ? Monitoring : undefined,
     i18n: typeof i18n !== 'undefined' ? i18n : undefined,
     TRANSLATIONS: typeof TRANSLATIONS !== 'undefined' ? TRANSLATIONS : undefined,
@@ -2529,6 +2531,85 @@ const SAMPLE_Q = {
       check('N31 markup: contenedor #authCaptcha dentro del formulario, antes del submit',
         /id="authForm"[\s\S]*id="authCaptcha"[\s\S]*id="authSubmit"[\s\S]*<\/form>/.test(html));
     }
+  }
+
+  /* ---- N32: la racha sobrevive a la reconciliación con la nube (2026-12-04) ----
+     Bug real reportado: la copia de la nube (misma marca → gana) pisaba el
+     cálculo de racha de App.init, así que un día sin XP (reto fallado) no
+     contaba y al día siguiente la racha volvía a 1. */
+  {
+    const RealDate = Date;
+    const setDay = (iso) => {
+      const fixed = new RealDate(iso + 'T12:00:00').getTime();
+      globalThis.Date = class extends RealDate {
+        constructor(...a) { a.length ? super(...a) : super(fixed); }
+        static now() { return fixed; }
+      };
+    };
+    const flush = () => new Promise(r => setTimeout(r, 0));
+    try {
+      // Fin del día 02-12: local y nube idénticas, racha 14.
+      setDay('2026-12-02');
+      const base = { xp: 2491, streak: 14, lastStudyDate: new Date().toDateString(),
+        completedLessons: [], examHistory: [], activityLog: [], _updatedAt: Date.now() };
+
+      // Arranque (rama !_initialized) del día siguiente con la rama real de auth.js.
+      const bootNextDay = async (initialized) => {
+        setDay('2026-12-03');
+        const ls = makeLocalStorage();
+        ls.setItem('mycampus_istqb_v1_u1', JSON.stringify(base));
+        const sb = makeSupabaseMock({ session: null,
+          singleResult: { data: { data: JSON.parse(JSON.stringify(base)) }, error: null } });
+        const ctx = loadApp({ localStorage: ls, supabase: sb });
+        await ctx.Auth.init();
+        ctx.window.CAMPUS_USER_ID = 'u1';
+        const { App } = ctx;
+        App.navigate = () => {};
+        App.init = (s) => { App.state = s; App.updateStreakAndDate(); App._initialized = true; };
+        ctx.AvatarSelector.init = () => {};
+        ctx.AvatarSelector.setUser = () => {};
+        ctx.Onboarding.start = () => {};
+        if (initialized) { App._initialized = true; App.state = JSON.parse(JSON.stringify(base)); }
+        await ctx.Auth._onAuthSuccess({ id: 'u1', email: 'a@b.c', user_metadata: {} });
+        await flush(); await flush();
+        return ctx;
+      };
+
+      const boot = await bootNextDay(false);
+      check('N32 arranque: tras aplicar la nube la racha del día cuenta (14 → 15)',
+        boot.App.state.streak === 15
+        && boot.App.state.lastStudyDate === new Date().toDateString());
+
+      const relog = await bootNextDay(true);
+      check('N32 re-login: tras aplicar la nube la racha del día cuenta (14 → 15)',
+        relog.App.state.streak === 15);
+
+      // Reto diario fallado: cuenta como día de estudio.
+      setDay('2026-12-03');
+      const ctx = loadApp();
+      const { App } = ctx;
+      App.state = JSON.parse(JSON.stringify(base));
+      App._dailyQuestion = { correct: 0 };
+      let xpCalls = 0;
+      App.addXP = () => { xpCalls++; };
+      App.answerDailyChallenge(2);
+      check('N32 reto fallado: la racha sube sin dar XP',
+        App.state.streak === 15 && xpCalls === 0
+        && App.state.lastStudyDate === new Date().toDateString());
+      App.answerDailyChallenge(2);
+      check('N32 reto fallado: segunda respuesta el mismo día no suma otra vez',
+        App.state.streak === 15);
+    } finally {
+      globalThis.Date = RealDate;
+    }
+
+    const authSrc = fs.readFileSync(path.join(ROOT, 'js', 'auth.js'), 'utf8');
+    check('N32 estático: auth.js recalcula la racha tras volcar la nube en ambas ramas',
+      /App\.state = cloudState;[\s\S]{0,400}?App\.updateStreakAndDate\(\)/.test(authSrc)
+      && /App\.state = cloudState \|\| App\.loadState\(\);\s*App\.updateStreakAndDate\(\)/.test(authSrc));
+    const appSrc = fs.readFileSync(path.join(ROOT, 'js', 'app.js'), 'utf8');
+    check('N32 estático: el toast de bienvenida evalúa la racha al disparar, no en init',
+      /setTimeout\(\(\) => \{\s*if \(this\.state\.streak > 1\)/.test(appSrc));
   }
 
   /* ---- N5 + P5: chequeos estáticos de i18n ---- */

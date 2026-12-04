@@ -1662,3 +1662,33 @@ Supabase. Gate: familia **N31** en `verify-runtime.js`.
   efecto. Alternativa gratuita aún no aplicada (decisión del dueño): en Supabase → Auth → Email,
   subir la longitud mínima y exigir tipos de caracteres. Si se activa, mapear el mensaje
   "Password should contain at least one character of each…" en `_getErrorMessage`.
+
+## Racha: el día no contaba tras reconciliar con la nube (2026-12-04)
+
+Bug reportado por una usuaria: con 14 días de racha falló el reto diario; al día siguiente acertó
+y la racha volvió a 1. Reproducido con los módulos reales y cerrado. Gate: familia **N32** en
+`verify-runtime.js` (prueba negativa hecha: los 6 checks fallan con el código anterior).
+
+- **Causa raíz:** `updateStreakAndDate()` solo corría en `App.init` y en `addXP`. En cada recarga,
+  `auth.js` arranca con la copia local (calcula bien la racha) y, al llegar la nube, la **sustituye
+  entera**. En el uso normal de un solo dispositivo las dos copias tienen el mismo `_updatedAt`, el
+  empate lo gana la nube y esta aún trae la `lastStudyDate` anterior: el cálculo del día se perdía
+  y el `.finally` lo re-subía así. Resultado: **solo contaban los días con XP**. Un reto fallado no
+  da XP, así que ese día se saltaba y al siguiente `addXP` veía un hueco y ponía la racha a 1.
+- **Fix:** `App.updateStreakAndDate()` justo después de volcar la nube sobre `App.state`, en las dos
+  ramas de `_onAuthSuccess` (arranque y re-login, incluido su `catch`). El `.finally` ya sube el
+  resultado. `sync.js` y la regla "gana la copia más reciente" no se tocan.
+- **Decisión de producto (Jorge):** responder el reto diario **cuenta como día aunque se falle**.
+  `answerDailyChallenge` llama a `updateStreakAndDate()` + `checkAchievements()` + `updateSidebar()`
+  en la rama de fallo (la de acierto ya lo hacía vía `addXP`). Abrir la app también sigue contando,
+  como siempre fue la intención del código.
+- El toast de bienvenida ("🔥 N días seguidos") evalúa la racha **al dispararse** (1s), no en
+  `init`, para mostrar el valor ya reconciliado.
+- **Regla para un agente:** cualquier campo **derivado de la fecha actual** que `App.init` calcule
+  sobre la copia local se pierde cuando se aplica la nube; hay que recalcularlo tras el volcado.
+- **No recupera rachas ya rotas:** la de la usuaria que lo reportó solo se restauraría a mano en
+  Supabase (`user_progress.data.streak`/`lastStudyDate`).
+- Sin arreglar (menor): con la pestaña abierta pasada la medianoche, la racha no se recalcula hasta
+  la siguiente acción que la toque.
+- Arnés: `loadApp()` expone ahora también `AvatarSelector` y `Onboarding` para poder stubearlos y
+  recorrer la rama de arranque real de `_onAuthSuccess` (con `App.init` stubeado).
