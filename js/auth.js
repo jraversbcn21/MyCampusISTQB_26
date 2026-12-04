@@ -62,6 +62,9 @@ const Auth = {
     // password en la URL — hoy lo frena el botón deshabilitado, pero no debe
     // depender de eso).
     this._bindEvents();
+    // Botón de feedback (2026-12-05): vive en landing y app, así que lo arranca
+    // Auth (corre siempre). Opcional: sin feedback.js la app sigue sin botón.
+    if (typeof Feedback !== 'undefined') Feedback.init();
     // Temporada navideña ANTES de decidir landing o app: el arranque con
     // sesión nunca pasa por _showAuthScreen y la app también se decora.
     this._applySeason();
@@ -237,6 +240,7 @@ const Auth = {
   _showAuthScreen() {
     document.getElementById('auth-screen').style.display = 'block';
     document.getElementById('app-container').style.display = 'none';
+    document.body.classList.toggle('auth-visible', true); // feedback (2026-12-05)
     this._loadCaptcha();
     this._applySeason();
     // F1 (review final 2026-07-25): tras logout/expiración el scroll queda a
@@ -285,9 +289,12 @@ const Auth = {
     snow.innerHTML = html;
   },
 
+  // body.auth-visible (2026-12-05): en la landing el botón de feedback ocupa
+  // el sitio del café; la ponen _showAuthScreen y la ruta de fallo de carga.
   _hideAuthScreen() {
     document.getElementById('auth-screen').style.display = 'none';
     document.getElementById('app-container').style.display = 'block';
+    document.body.classList.toggle('auth-visible', false);
   },
 
   async _onAuthSuccess(user) {
@@ -531,6 +538,7 @@ const Auth = {
     document.getElementById('authSubmit').disabled = true;
     document.getElementById('authGoogle').disabled = true;
     // La landing sigue visible en esta ruta (no pasa por _showAuthScreen).
+    document.body.classList.toggle('auth-visible', true);
     this._applySeason();
   },
 

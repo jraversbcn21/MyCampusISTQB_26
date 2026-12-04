@@ -75,6 +75,7 @@
     <symbol id="i-moon" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></symbol>
     <symbol id="i-coffee" viewBox="0 0 24 24"><path d="M10 2v2"/><path d="M14 2v2"/><path d="M16 8a1 1 0 0 1 1 1v8a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V9a1 1 0 0 1 1-1h14a4 4 0 1 1 0 8h-1"/><path d="M6 2v2"/></symbol>
     <symbol id="i-podium" viewBox="0 0 24 24"><path d="M9 21V9h6v12"/><path d="M3 21v-6h6"/><path d="M15 12h6v9"/><path d="M3 21h18"/></symbol>
+    <symbol id="i-message" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></symbol>
   </svg>
 
   <!-- ============ LANDING PÚBLICA + AUTH (rediseño 2026-07-25, opción 1B) ============
@@ -695,6 +696,67 @@
 
   </div><!-- end #app-container -->
 
+  <!-- FEEDBACK (2026-12-05): botón y ventana a nivel de <body>, fuera de
+       #auth-screen y de #app-container, para estar en la landing y en la app.
+       Lo gobierna js/feedback.js (listeners propios: en la landing no corre el
+       keydown delegado de App). data-i18n va en el <span>, nunca en el
+       <button> que contiene el <svg> (i18n.apply() pisa textContent). -->
+  <button type="button" class="fb-fab" id="fbFab" data-i18n-aria="fb_label" aria-haspopup="dialog">
+    <svg class="icon" aria-hidden="true"><use href="#i-message"/></svg>
+    <span data-i18n="fb_label">Deja tu feedback</span>
+  </button>
+
+  <div id="feedback-modal" style="display:none" role="dialog" aria-modal="true" aria-labelledby="fbTitle">
+    <div class="fb-card">
+      <form id="fbForm" novalidate>
+        <h2 id="fbTitle" data-i18n="fb_title">¿Qué te parece MyCampus?</h2>
+        <p class="fb-sub" data-i18n="fb_sub">Tu opinión nos ayuda a mejorar. Solo las estrellas son obligatorias.</p>
+
+        <p class="fb-label" id="fbRatingLabel" data-i18n="fb_rating_label">Valoración</p>
+        <div class="fb-stars" id="fbStars" role="radiogroup" aria-labelledby="fbRatingLabel">
+          <button type="button" class="fb-star" id="fbStar1" role="radio" aria-checked="false" tabindex="0" aria-label="1 de 5 estrellas"><svg class="icon" aria-hidden="true"><use href="#i-star"/></svg></button>
+          <button type="button" class="fb-star" id="fbStar2" role="radio" aria-checked="false" tabindex="-1" aria-label="2 de 5 estrellas"><svg class="icon" aria-hidden="true"><use href="#i-star"/></svg></button>
+          <button type="button" class="fb-star" id="fbStar3" role="radio" aria-checked="false" tabindex="-1" aria-label="3 de 5 estrellas"><svg class="icon" aria-hidden="true"><use href="#i-star"/></svg></button>
+          <button type="button" class="fb-star" id="fbStar4" role="radio" aria-checked="false" tabindex="-1" aria-label="4 de 5 estrellas"><svg class="icon" aria-hidden="true"><use href="#i-star"/></svg></button>
+          <button type="button" class="fb-star" id="fbStar5" role="radio" aria-checked="false" tabindex="-1" aria-label="5 de 5 estrellas"><svg class="icon" aria-hidden="true"><use href="#i-star"/></svg></button>
+        </div>
+
+        <p class="fb-label" id="fbKindLabel" data-i18n="fb_kind_label">Tipo</p>
+        <div class="fb-kinds" id="fbKind" role="radiogroup" aria-labelledby="fbKindLabel">
+          <button type="button" class="fb-kind" id="fbKindOpinion" role="radio" aria-checked="true" tabindex="0" data-i18n="fb_kind_opinion">Opinión</button>
+          <button type="button" class="fb-kind" id="fbKindBug" role="radio" aria-checked="false" tabindex="-1" data-i18n="fb_kind_bug">Bug</button>
+          <button type="button" class="fb-kind" id="fbKindSuggestion" role="radio" aria-checked="false" tabindex="-1" data-i18n="fb_kind_suggestion">Sugerencia</button>
+        </div>
+
+        <label class="fb-label" for="fbComment" data-i18n="fb_comment_label">Comentario (opcional)</label>
+        <textarea id="fbComment" class="fb-comment" maxlength="1000" rows="4" data-i18n-placeholder="fb_comment_placeholder" placeholder="Cuéntanos qué te gusta o qué mejorarías"></textarea>
+        <span class="fb-count" id="fbCount" aria-live="polite">0/1000</span>
+
+        <!-- Campo trampa (honeypot): fuera de pantalla con estilo inline para
+             que nunca se vea aunque falte el CSS. Un humano no lo rellena. -->
+        <div class="fb-hp" aria-hidden="true" style="position:absolute;left:-10000px;top:auto;width:1px;height:1px;overflow:hidden">
+          <input type="text" id="fbHp" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
+        </div>
+
+        <div class="fb-captcha" id="fbCaptcha"></div>
+        <p class="fb-msg" id="fbMsg" role="alert" style="display:none"></p>
+
+        <div class="fb-actions">
+          <button type="button" class="avatar-btn-cancel" id="fbCancel" data-i18n="cancel">Cancelar</button>
+          <button type="submit" class="fb-submit" id="fbSubmit" data-i18n="fb_send">Enviar</button>
+        </div>
+      </form>
+
+      <div class="fb-done" id="fbDone" style="display:none">
+        <h2 id="fbDoneTitle"></h2>
+        <p id="fbDoneText"></p>
+        <div class="fb-actions">
+          <button type="button" class="fb-submit" id="fbDoneClose" data-i18n="fb_close">Cerrar</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- SCRIPTS — ORDEN CRÍTICO, NO REORDENAR (ver CLAUDE.md "Script Load Order").
        Todos con defer (2026-11-16, P1): se ejecutan en orden de documento, de
        arriba a abajo, tras los dos de <head> y antes de DOMContentLoaded. Cada
@@ -711,6 +773,7 @@
   <script defer src="js/onboarding.js"></script>
   <script defer src="js/avatar.js"></script>
   <script defer src="js/sync.js"></script>
+  <script defer src="js/feedback.js"></script>
   <script defer src="js/auth.js"></script>
 </body>
 </html>

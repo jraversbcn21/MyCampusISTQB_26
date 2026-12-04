@@ -9,7 +9,7 @@ const path = require('path');
 
 const ROOT = path.join(__dirname, '..');
 const ORDER = ['config.js', 'monitoring.js', 'i18n.js', 'content.js', 'questions.js', 'gamification.js',
-  'app.js', 'onboarding.js', 'avatar.js', 'sync.js', 'auth.js'];
+  'app.js', 'onboarding.js', 'avatar.js', 'sync.js', 'feedback.js', 'auth.js'];
 
 /* ===== Mock DOM mínimo ===== */
 function makeEl(id) {
@@ -147,6 +147,8 @@ function loadApp(opts = {}) {
   const nav = opts.navigator || {};
   const fetchMock = (url, init) => {
     calls.fetches.push({ url, init });
+    // opts.fetchImpl (N34): respuesta a medida (status/json/headers o rechazo).
+    if (opts.fetchImpl) return opts.fetchImpl(url, init);
     return Promise.resolve({ ok: opts.fetchOk !== false });
   };
   const ret = `return {
@@ -156,6 +158,7 @@ function loadApp(opts = {}) {
     AvatarSelector: typeof AvatarSelector !== 'undefined' ? AvatarSelector : undefined,
     Onboarding: typeof Onboarding !== 'undefined' ? Onboarding : undefined,
     Monitoring: typeof Monitoring !== 'undefined' ? Monitoring : undefined,
+    Feedback: typeof Feedback !== 'undefined' ? Feedback : undefined,
     i18n: typeof i18n !== 'undefined' ? i18n : undefined,
     TRANSLATIONS: typeof TRANSLATIONS !== 'undefined' ? TRANSLATIONS : undefined,
     CHAPTERS: typeof CHAPTERS !== 'undefined' ? CHAPTERS : undefined,
@@ -2388,7 +2391,8 @@ const SAMPLE_Q = {
     // P1 — scripts diferidos (orden intacto, no bloquean el primer render)
     const scriptTags = [...html.matchAll(/<script\b[^>]*\bsrc="([^"]+)"[^>]*>/g)];
     check(`N30 P1: los ${scriptTags.length} <script src> llevan defer`,
-      scriptTags.length === 13 && scriptTags.every(m => /\sdefer\b/.test(m[0])));
+      // 2 del <head> (Sentry, supabase-js) + los locales de ORDER (14 → 15 con feedback.js).
+      scriptTags.length === ORDER.length + 2 && scriptTags.every(m => /\sdefer\b/.test(m[0])));
     const order = scriptTags.map(m => m[1]).filter(s => s.startsWith('js/')).map(s => s.slice(3));
     check('N30 P1: el orden de los scripts locales sigue siendo el de ORDER',
       JSON.stringify(order) === JSON.stringify(ORDER));
@@ -2681,6 +2685,308 @@ const SAMPLE_Q = {
       && css.search(/#auth-screen\.xmas \.lp-snow \{/) < css.indexOf('@media (prefers-reduced-motion: reduce)'));
   }
 
+  /* ---- N34: botón y ventana de feedback con antibot (2026-12-05) ---- */
+  {
+    const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+    // Sin comentarios: los checks estáticos miran el código, no la prosa que lo explica.
+    const fbSrc = fs.readFileSync(path.join(ROOT, 'js', 'feedback.js'), 'utf8')
+      .replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '').replace(/\s\/\/ .*$/gm, '');
+    const authSrc = fs.readFileSync(path.join(ROOT, 'js', 'auth.js'), 'utf8');
+    const KEYS = ['fb_label', 'fb_title', 'fb_sub', 'fb_rating_label', 'fb_star_aria', 'fb_kind_label',
+      'fb_kind_opinion', 'fb_kind_bug', 'fb_kind_suggestion', 'fb_comment_label', 'fb_comment_placeholder',
+      'fb_send', 'fb_sending', 'fb_need_rating', 'fb_need_captcha', 'fb_captcha_failed', 'fb_error',
+      'fb_thanks_title', 'fb_thanks', 'fb_cooldown', 'fb_close'];
+    {
+      const { TRANSLATIONS: T } = loadApp();
+      check('N34 i18n: las 21 claves fb_* definidas en ES y EN',
+        KEYS.every(k => typeof T.es[k] === 'string' && T.es[k] && typeof T.en[k] === 'string' && T.en[k]));
+      check('N34 i18n: fb_star_aria lleva {n} y fb_cooldown lleva {min} en ambos idiomas',
+        ['es', 'en'].every(l => T[l].fb_star_aria.includes('{n}') && T[l].fb_cooldown.includes('{min}')));
+    }
+
+    // Markup
+    const endApp = html.indexOf('</div><!-- end #app-container -->');
+    const fabIdx = html.indexOf('id="fbFab"'), modalIdx = html.indexOf('id="feedback-modal"');
+    check('N34 markup: botón y ventana a nivel de <body>, después de #app-container (fuera de él y de #auth-screen)',
+      endApp > 0 && fabIdx > endApp && modalIdx > endApp && html.indexOf('id="auth-screen"') < endApp);
+    check('N34 markup: botón type=button con aria-haspopup y nombre vía data-i18n-aria; data-i18n solo en el <span>',
+      /<button type="button" class="fb-fab" id="fbFab" data-i18n-aria="fb_label" aria-haspopup="dialog">\s*<svg class="icon" aria-hidden="true"><use href="#i-message"\/><\/svg>\s*<span data-i18n="fb_label">/.test(html)
+      && !/<button[^>]*id="fbFab"[^>]*data-i18n="/.test(html));
+    check('N34 markup: #feedback-modal es dialog modal etiquetado y oculto de inicio',
+      /<div id="feedback-modal" style="display:none" role="dialog" aria-modal="true" aria-labelledby="fbTitle">/.test(html)
+      && /id="fbTitle"/.test(html));
+    check('N34 markup: honeypot fuera de pantalla (estilo inline), tabindex=-1, aria-hidden y autocomplete=off',
+      /<div class="fb-hp" aria-hidden="true" style="position:absolute;left:-10000px[^"]*">\s*<input type="text" id="fbHp" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">/.test(html));
+    check('N34 markup: 5 estrellas role=radio en un radiogroup + 3 tipos role=radio (Opinión marcada)',
+      /id="fbStars" role="radiogroup"/.test(html) && /id="fbKind" role="radiogroup"/.test(html)
+      && (html.match(/class="fb-star" id="fbStar\d" role="radio"/g) || []).length === 5
+      && /id="fbKindOpinion" role="radio" aria-checked="true"/.test(html));
+    check('N34 markup: textarea maxlength=1000 con <label for>, contador aria-live, #fbCaptcha, #fbMsg role=alert, #fbDone',
+      /<label[^>]*for="fbComment"/.test(html) && /<textarea id="fbComment"[^>]*maxlength="1000"/.test(html)
+      && /id="fbCount" aria-live="polite"/.test(html) && /id="fbCaptcha"/.test(html)
+      && /id="fbMsg" role="alert"/.test(html) && /id="fbDone" style="display:none"/.test(html));
+    check('N34 markup: símbolo #i-message en el sprite', /<symbol id="i-message" viewBox="0 0 24 24">/.test(html));
+    check('N34 markup: feedback.js con defer entre sync.js y auth.js',
+      /<script defer src="js\/sync\.js"><\/script>\s*<script defer src="js\/feedback\.js"><\/script>\s*<script defer src="js\/auth\.js"><\/script>/.test(html));
+
+    // Estáticos de seguridad / cableado
+    check('N34 XSS: feedback.js no usa innerHTML (estados con textContent)', !/innerHTML/.test(fbSrc));
+    check('N34 suplantación: feedback.js no menciona user_id', !/user_id/.test(fbSrc));
+    check('N34 cableado: Auth.init llama a Feedback.init (guardado con typeof) tras _bindEvents',
+      /this\._bindEvents\(\);[\s\S]{0,300}?if \(typeof Feedback !== 'undefined'\) Feedback\.init\(\);/.test(authSrc));
+    check('N34 cableado: Feedback NO es módulo obligatorio en _onAuthSuccess',
+      !/Feedback: typeof Feedback/.test(authSrc));
+
+    const mkTurnstile = () => {
+      const t = { renders: [], resets: [] };
+      t.render = (el, o) => { t.renders.push(o); t.opts = o; return 'fbw'; };
+      t.reset = (id) => { t.resets.push(id); };
+      return t;
+    };
+    const resp = (status, body, headers) => Promise.resolve({
+      ok: status >= 200 && status < 300, status,
+      json: async () => body,
+      headers: { get: (k) => (headers || {})[k] || null },
+    });
+    // Landing con Turnstile ya disponible y el formulario listo para enviar.
+    const setup = async (o = {}) => {
+      const ls = o.localStorage || makeLocalStorage();
+      const ctx = loadApp({ localStorage: ls,
+        supabase: 'supabase' in o ? o.supabase : makeSupabaseMock({ session: null }),
+        fetchImpl: o.fetchImpl || (() => resp(200, { ok: true })) });
+      await ctx.Auth.init();
+      ctx.window.turnstile = mkTurnstile();
+      return ctx;
+    };
+    const el = (ctx, id) => ctx.document.getElementById(id);
+    const fillAndSend = async (ctx, token = 'tok-fb') => {
+      fireEl(el(ctx, 'fbFab'), 'click', {});
+      el(ctx, 'fbStar4')._listeners.click[0]({});
+      ctx.window.turnstile.opts.callback(token);
+      el(ctx, 'fbComment').value = 'Me gusta <b>mucho</b>';
+      await ctx.Feedback.submit();
+    };
+    const until = (ctx) => Number(ctx.localStorage.getItem('mycampus_feedback_until')) || 0;
+
+    // auth-visible
+    {
+      const ctx = await setup();
+      const body = ctx.document.body;
+      const onLanding = body.classList.contains('auth-visible');
+      ctx.Auth._hideAuthScreen();
+      const offInApp = !body.classList.contains('auth-visible');
+      ctx.Auth._showAuthScreen();
+      check('N34 auth-visible: _showAuthScreen la pone y _hideAuthScreen la quita',
+        onLanding && offInApp && body.classList.contains('auth-visible'));
+      const ctxF = loadApp({ supabase: null });
+      await ctxF.Auth.init();
+      check('N34 auth-visible: la ruta de fallo de carga (landing visible) también la pone',
+        ctxF.document.body.classList.contains('auth-visible'));
+    }
+
+    // Apertura, captcha, estrellas obligatorias, payload, 200
+    {
+      const ctx = await setup();
+      const fab = el(ctx, 'fbFab'), modal = el(ctx, 'feedback-modal');
+      ctx.Feedback.init();
+      check('N34 init idempotente: un segundo init no duplica el listener del botón',
+        fab._listeners.click.length === 1);
+      let focused = null;
+      el(ctx, 'fbStar1').focus = () => { focused = 'star1'; };
+      fireEl(fab, 'click', {});
+      const ts = ctx.window.turnstile;
+      check('N34 abrir: ventana visible, foco en la primera estrella y Turnstile con action feedback',
+        modal.style.display === 'flex' && focused === 'star1' && ts.renders.length === 1
+        && ts.opts.action === 'feedback' && ts.opts.theme === 'dark' && typeof ts.opts.sitekey === 'string' && ts.opts.sitekey.length > 0);
+
+      await ctx.Feedback.submit();
+      check('N34 estrellas obligatorias: sin valoración no se llama a fetch y se avisa',
+        ctx.calls.fetches.length === 0 && el(ctx, 'fbMsg').textContent === ctx.i18n.t('fb_need_rating'));
+
+      el(ctx, 'fbStar4')._listeners.click[0]({});
+      await ctx.Feedback.submit();
+      check('N34 captcha sin resolver: no se llama a fetch y se pide la verificación',
+        ctx.calls.fetches.length === 0 && el(ctx, 'fbMsg').textContent === ctx.i18n.t('fb_need_captcha'));
+
+      ts.opts.callback('tok-fb');
+      let pd = false;
+      el(ctx, 'fbKindOpinion')._listeners.keydown[0]({ key: 'ArrowRight', preventDefault() { pd = true; } });
+      el(ctx, 'fbComment').value = 'Hola <img src=x onerror=alert(1)>';
+      fireEl(el(ctx, 'fbComment'), 'input', {});
+      check('N34 contador: refleja la longitud del comentario',
+        el(ctx, 'fbCount').textContent === '33/1000');
+      for (const fn of el(ctx, 'fbForm')._listeners.submit) await fn({ preventDefault() {} });
+      await new Promise(r => setTimeout(r, 0));
+      const f = ctx.calls.fetches[0] || {};
+      const hdr = (f.init && f.init.headers) || {};
+      let body = {};
+      try { body = JSON.parse(f.init.body); } catch (e) {}
+      check('N34 envío: POST a /functions/v1/submit-feedback con apikey y Bearer anon sin sesión',
+        ctx.calls.fetches.length === 1 && /\/functions\/v1\/submit-feedback$/.test(f.url)
+        && f.init.method === 'POST' && hdr['Content-Type'] === 'application/json'
+        && typeof hdr.apikey === 'string' && hdr.apikey.length > 0 && hdr.Authorization === 'Bearer ' + hdr.apikey);
+      check('N34 payload: sin user_id; con captchaToken, hp, elapsedMs y los 8 campos del contrato',
+        !('user_id' in body) && !('userId' in body) && body.captchaToken === 'tok-fb' && body.hp === ''
+        && typeof body.elapsedMs === 'number' && body.elapsedMs >= 0
+        && body.rating === 4 && body.kind === 'bug' && body.comment === 'Hola <img src=x onerror=alert(1)>'
+        && body.page === 'landing' && (body.lang === 'es' || body.lang === 'en')
+        && Object.keys(body).sort().join(',') === 'captchaToken,comment,elapsedMs,hp,kind,lang,page,rating');
+      check('N34 tipo: flecha derecha sobre Opinión selecciona Bug (preventDefault)', pd && ctx.Feedback._kind === 'bug');
+      const left = until(ctx) - Date.now();
+      check('N34 200: enfriamiento de 10 min guardado y botón aria-disabled + fb-cooling (sin disabled real)',
+        left > 9.9 * 60000 && left <= 10 * 60000 && fab.getAttribute('aria-disabled') === 'true'
+        && fab.classList.contains('fb-cooling') && fab.disabled === false);
+      check('N34 200: estado «¡Gracias!» con textContent, formulario oculto',
+        el(ctx, 'fbDone').style.display === '' && el(ctx, 'fbForm').style.display === 'none'
+        && el(ctx, 'fbDoneTitle').textContent === ctx.i18n.t('fb_thanks_title')
+        && el(ctx, 'fbDoneText').textContent === ctx.i18n.t('fb_thanks'));
+      check('N34 un solo uso: el widget se resetea y el token se descarta tras el envío',
+        ts.resets.includes('fbw') && ctx.Feedback._captchaToken === null);
+      check('N34 XSS: el comentario no se pinta de vuelta en la ventana',
+        !/onerror/.test(el(ctx, 'fbDoneText').textContent + el(ctx, 'fbMsg').textContent));
+
+      // Recarga con el mismo localStorage: el enfriamiento sobrevive
+      const ctx2 = await setup({ localStorage: ctx.localStorage });
+      const fab2 = el(ctx2, 'fbFab');
+      check('N34 recarga: el enfriamiento sobrevive (botón aria-disabled al arrancar)',
+        fab2.getAttribute('aria-disabled') === 'true' && fab2.classList.contains('fb-cooling'));
+      fireEl(fab2, 'click', {});
+      check('N34 en enfriamiento: el clic abre la ventana en estado espera con los minutos, sin captcha',
+        el(ctx2, 'feedback-modal').style.display === 'flex' && el(ctx2, 'fbForm').style.display === 'none'
+        && el(ctx2, 'fbDoneText').textContent === ctx2.i18n.t('fb_cooldown').split('{min}').join('10')
+        && ctx2.window.turnstile.renders.length === 0);
+      // Caducidad
+      ctx2.localStorage.setItem('mycampus_feedback_until', String(Date.now() - 1));
+      ctx2.Feedback._applyCooldown();
+      const ctx3 = await setup({ localStorage: ctx2.localStorage });
+      check('N34 caducidad: al vencer el enfriamiento el botón se reactiva (también tras recarga)',
+        fab2.getAttribute('aria-disabled') === null && !fab2.classList.contains('fb-cooling')
+        && el(ctx3, 'fbFab').getAttribute('aria-disabled') === null);
+    }
+
+    // 429 → enfriamiento con retryAfterSec
+    {
+      const ctx = await setup({ fetchImpl: () => resp(429, { error: 'rate', retryAfterSec: 3600 }, { 'Retry-After': '3600' }) });
+      await fillAndSend(ctx);
+      const left = until(ctx) - Date.now();
+      check('N34 429: enfriamiento con retryAfterSec (60 min) y estado espera',
+        left > 59 * 60000 && left <= 60 * 60000
+        && el(ctx, 'fbFab').getAttribute('aria-disabled') === 'true'
+        && el(ctx, 'fbDoneText').textContent === ctx.i18n.t('fb_cooldown').split('{min}').join('60'));
+    }
+
+    // 403 → sin enfriamiento, aviso y reset
+    {
+      const ctx = await setup({ fetchImpl: () => resp(403, { error: 'captcha' }) });
+      await fillAndSend(ctx);
+      check('N34 403: sin enfriamiento, aviso de captcha inline, widget reseteado, formulario visible',
+        until(ctx) === 0 && el(ctx, 'fbFab').getAttribute('aria-disabled') === null
+        && el(ctx, 'fbMsg').textContent === ctx.i18n.t('fb_captcha_failed')
+        && ctx.window.turnstile.resets.includes('fbw') && el(ctx, 'fbForm').style.display === '');
+    }
+
+    // 503 y red caída → error genérico, sin enfriamiento, el formulario conserva lo escrito
+    {
+      const ctx = await setup({ fetchImpl: () => resp(503, { error: 'busy' }) });
+      await fillAndSend(ctx);
+      const ctxN = await setup({ fetchImpl: () => Promise.reject(new Error('offline')) });
+      await fillAndSend(ctxN);
+      check('N34 503 / red: fb_error inline, sin enfriamiento y el comentario se conserva',
+        [ctx, ctxN].every(c => until(c) === 0 && el(c, 'fbMsg').textContent === c.i18n.t('fb_error')
+          && el(c, 'fbComment').value === 'Me gusta <b>mucho</b>'
+          && el(c, 'fbSubmit').disabled === false && el(c, 'fbSubmit').textContent === c.i18n.t('fb_send')));
+    }
+
+    // Con sesión: Bearer = access_token; page = vista de la app (saneada)
+    {
+      const sb = makeSupabaseMock({ session: null });
+      const ctx = await setup({ supabase: sb });
+      // Sesión iniciada después del arranque (el boot con sesión pasaría por _onAuthSuccess).
+      sb.auth.getSession = async () => ({ data: { session: { access_token: 'tok-mock' } } });
+      ctx.Auth._hideAuthScreen();
+      ctx.App.currentView = 'glossary';
+      await fillAndSend(ctx);
+      const f = ctx.calls.fetches.find(x => /submit-feedback/.test(x.url)) || { init: { headers: {}, body: '{}' } };
+      const b = JSON.parse(f.init.body);
+      check('N34 con sesión: Authorization lleva el access_token y page es la vista actual',
+        f.init.headers.Authorization === 'Bearer tok-mock' && b.page === 'glossary' && !('user_id' in b));
+      check('N34 page: una vista con caracteres fuera de [a-z-] cae a "app"',
+        (ctx.App.currentView = 'Lesson<x>', ctx.Feedback._page() === 'app'));
+    }
+
+    // Sin site key / Cloudflare bloqueado: nunca se envía sin token
+    {
+      const ctx = await setup();
+      ctx.Feedback._siteKey = () => '';
+      fireEl(el(ctx, 'fbFab'), 'click', {});
+      el(ctx, 'fbStar5')._listeners.click[0]({});
+      await ctx.Feedback.submit();
+      check('N34 sin site key: no se llama a fetch (el servidor exige token) y se muestra fb_error',
+        ctx.calls.fetches.length === 0 && el(ctx, 'fbMsg').textContent === ctx.i18n.t('fb_error'));
+    }
+
+    // Teclado de las estrellas + Escape + clic en el fondo
+    {
+      const ctx = await setup();
+      const fab = el(ctx, 'fbFab'), modal = el(ctx, 'feedback-modal');
+      fireEl(fab, 'click', {});
+      const key = (n, k) => { let pd = false; el(ctx, 'fbStar' + n)._listeners.keydown[0]({ key: k, preventDefault() { pd = true; } }); return pd; };
+      const pd1 = key(4, 'ArrowRight');
+      const r1 = ctx.Feedback._rating;
+      key(1, 'ArrowLeft'); const r2 = ctx.Feedback._rating;
+      key(5, 'Home'); const r3 = ctx.Feedback._rating;
+      key(1, 'End'); const r4 = ctx.Feedback._rating;
+      const pd2 = key(3, ' ');
+      check('N34 teclado estrellas: flechas (con vuelta), Home/End y Espacio seleccionan con preventDefault',
+        pd1 && pd2 && r1 === 5 && r2 === 5 && r3 === 1 && r4 === 5 && ctx.Feedback._rating === 3);
+      check('N34 roving tabindex: solo la estrella marcada es tabulable y aria-checked la refleja',
+        [1, 2, 3, 4, 5].every(n => el(ctx, 'fbStar' + n).getAttribute('tabindex') === (n === 3 ? '0' : '-1')
+          && el(ctx, 'fbStar' + n).getAttribute('aria-checked') === String(n === 3)));
+      check('N34 a11y: cada estrella con nombre accesible fb_star_aria',
+        el(ctx, 'fbStar3').getAttribute('aria-label') === ctx.i18n.t('fb_star_aria').split('{n}').join('3'));
+      let back = false, stopped = false;
+      fab.focus = () => { back = true; };
+      fireEl(modal, 'keydown', { key: 'Escape', stopPropagation() { stopped = true; } });
+      check('N34 Escape: cierra, no se propaga al keydown de App y devuelve el foco al botón',
+        modal.style.display === 'none' && stopped && back);
+      fireEl(fab, 'click', {});
+      fireEl(modal, 'click', { target: el(ctx, 'fbStar1') });
+      const stillOpen = modal.style.display === 'flex';
+      fireEl(modal, 'click', { target: modal });
+      check('N34 fondo: un clic dentro no cierra; un clic en el fondo sí', stillOpen && modal.style.display === 'none');
+      fireEl(fab, 'click', {});
+      check('N34 reabrir: formulario limpio (sin valoración) y widget reseteado, no re-pintado',
+        ctx.Feedback._rating === 0 && ctx.window.turnstile.renders.length === 1
+        && ctx.window.turnstile.resets.length >= 1);
+    }
+
+    // Cargador de Turnstile: nunca inyecta el script dos veces
+    {
+      const ctx = await setup();
+      ctx.window.turnstile = undefined;
+      ctx.Auth._captchaState = 'off';
+      ctx.document.querySelector = () => null; // sin script previo
+      const before = ctx.document.body._children.length;
+      ctx.Feedback._loadCaptcha();
+      ctx.Feedback._loadCaptcha();
+      const added = ctx.document.body._children.slice(before).filter(c => c.tagName === 'SCRIPT');
+      check('N34 cargador: sin script previo se inyecta UNO (render explícito), aunque se pida dos veces',
+        added.length === 1 && added[0].src === 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit');
+      const ctxR = await setup();
+      ctxR.window.turnstile = undefined;
+      ctxR.Auth._captchaState = 'loading';
+      const existing = makeEl('auth-script');
+      ctxR.document.querySelector = () => existing;
+      const beforeR = ctxR.document.body._children.length;
+      ctxR.Feedback._loadCaptcha();
+      ctxR.window.turnstile = mkTurnstile();
+      fireEl(existing, 'load', {});
+      check('N34 cargador: con el script de la tarjeta de acceso ya presente, se reutiliza (espera a su load)',
+        ctxR.document.body._children.length === beforeR && ctxR.window.turnstile.renders.length === 1
+        && ctxR.Feedback._captchaState === 'ready');
+    }
+  }
+
   /* ---- N5 + P5: chequeos estáticos de i18n ---- */
   {
     const ctx = loadApp();
@@ -2688,7 +2994,7 @@ const SAMPLE_Q = {
     check(`i18n: paridad ES/EN (${es.length}/${en.length})`,
       es.length === en.length && es.every(k => en.includes(k)));
 
-    const uiFiles = ['js/app.js', 'js/auth.js', 'js/avatar.js', 'js/onboarding.js', 'index.html'];
+    const uiFiles = ['js/app.js', 'js/auth.js', 'js/avatar.js', 'js/onboarding.js', 'js/feedback.js', 'index.html'];
     const used = new Set();
     for (const f of uiFiles) {
       const t = fs.readFileSync(path.join(ROOT, f), 'utf8');
