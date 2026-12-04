@@ -120,7 +120,13 @@ Deno.serve(async (req: Request): Promise<Response> => {
     if (isTrap(data)) return json(200, { ok: true }, cors);
 
     /* Capa 3: Turnstile en servidor (token de un solo uso). */
-    const ip = (req.headers.get('x-forwarded-for') || '').split(',')[0].trim();
+    /* IP del cliente: el PRIMER valor de x-forwarded-for lo puede escribir el
+       propio cliente (un bot rotaría IPs falsas y esquivaría el límite por
+       IP). cf-connecting-ip lo pone Cloudflare, que va delante de Supabase, y
+       no es falsificable; x-real-ip y x-forwarded-for quedan como respaldo. */
+    const ip = (req.headers.get('cf-connecting-ip')
+      || req.headers.get('x-real-ip')
+      || (req.headers.get('x-forwarded-for') || '').split(',')[0]).trim();
     if (!(await verifyTurnstile(turnstileSecret, data.captchaToken, ip))) {
       return json(403, { error: 'captcha' }, cors);
     }
