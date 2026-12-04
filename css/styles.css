@@ -1732,7 +1732,8 @@ body {
    media queries (decisión de la landing). Gate: N33. */
 .lp-snow,
 .lp-xmas-hat,
-.lp-xmas-note { display: none; }
+.lp-xmas-note,
+.app-xmas-hat { display: none; }
 
 #auth-screen.xmas .lp-snow {
   display: block;
@@ -1796,6 +1797,41 @@ body {
   background-size: 120px 26px, 120px 26px, 120px 26px, 120px 26px, 100% 26px;
   background-repeat: repeat-x;
   opacity: .85;
+}
+
+/* App con sesión (2026-12-05): gorro sobre el birrete del sidebar y luces en
+   el borde inferior del topbar. Prefijo #app-container (id) → no depende del
+   orden de fuente frente a .logo-icon/.topbar. Luces DENTRO del topbar
+   (bottom: 0): colgando por fuera taparían la barra de búsqueda móvil, que
+   se abre justo debajo (top: var(--topbar-h)). Gate: N33. */
+#app-container .logo-icon { position: relative; }
+#app-container.xmas .app-xmas-hat {
+  display: block;
+  position: absolute;
+  width: 22px;
+  height: 19px;
+  top: -4px;
+  left: -4px;
+  transform: rotate(-14deg);
+  pointer-events: none;
+}
+#app-container.xmas .topbar::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 14px;
+  pointer-events: none;
+  background:
+    radial-gradient(circle at 15px 9px, #FF6B6B 0 3.5px, transparent 4.5px),
+    radial-gradient(circle at 45px 9px, #FFD166 0 3.5px, transparent 4.5px),
+    radial-gradient(circle at 75px 9px, #6FD99A 0 3.5px, transparent 4.5px),
+    radial-gradient(circle at 105px 9px, #6CC4FF 0 3.5px, transparent 4.5px),
+    linear-gradient(to bottom, transparent 4px, rgba(150,150,180,.35) 4px, rgba(150,150,180,.35) 5px, transparent 5px);
+  background-size: 120px 14px, 120px 14px, 120px 14px, 120px 14px, 100% 14px;
+  background-repeat: repeat-x;
+  opacity: .9;
 }
 
 /* ---- Tarjeta de acceso (mismas clases que usa auth.js) ---- */

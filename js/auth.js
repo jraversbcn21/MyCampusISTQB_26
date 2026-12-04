@@ -62,6 +62,9 @@ const Auth = {
     // password en la URL — hoy lo frena el botón deshabilitado, pero no debe
     // depender de eso).
     this._bindEvents();
+    // Temporada navideña ANTES de decidir landing o app: el arranque con
+    // sesión nunca pasa por _showAuthScreen y la app también se decora.
+    this._applySeason();
 
     if (!supabaseClient) {
       this._showLoadFailure();
@@ -252,9 +255,13 @@ const Auth = {
   },
 
   _applySeason(date) {
+    const on = this._isXmasSeason(date);
+    // App con sesión (2026-12-05): gorro en el logo del sidebar + luces en el
+    // topbar, mismo interruptor y misma ventana. Sin nieve dentro de la app.
+    const app = document.getElementById('app-container');
+    if (app) app.classList.toggle('xmas', on);
     const screen = document.getElementById('auth-screen');
     if (!screen) return;
-    const on = this._isXmasSeason(date);
     screen.classList.toggle('xmas', on);
     const snow = document.getElementById('lpSnow');
     if (!snow) return;

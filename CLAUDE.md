@@ -1721,5 +1721,17 @@ Gate: familia **N33** en `verify-runtime.js` + pasada con reloj fijado en `valid
   decoración presente, sin overflow, submit y CTA reciben el clic a través de la nieve) y en 26-dic
   (375: nada visible), así el gate no depende del día en que se ejecute. Ojo al medir con
   `scrollIntoView` en la landing: `html { scroll-behavior: smooth }` exige `behavior: 'instant'`.
+- **También dentro de la app con sesión (2026-12-05):** gorro sobre el birrete del sidebar
+  (`.app-xmas-hat`, mismo SVG con contorno fino `#B8B8CC` para que el ribete blanco se vea en el
+  tema claro) y luces en el borde inferior del topbar (`#app-container.xmas .topbar::after`).
+  `_applySeason()` marca también `#app-container` y se llama además al principio de
+  `Auth.init()` (antes del early-return de CDN caído): el arranque con sesión nunca pasa por
+  `_showAuthScreen`. Sin nieve dentro de la app (deliberado: distrae al estudiar).
+  - **Las luces van DENTRO del topbar (`bottom: 0`), no colgando por fuera:** en ≤768px la
+    búsqueda móvil se abre como barra `fixed` justo en `top: var(--topbar-h)` con z-index menor
+    que el topbar (120), y unas luces colgantes la taparían.
+  - Prefijo `#app-container` (id) en las reglas para no depender del orden de fuente frente a
+    `.logo-icon`/`.topbar`, que viven ~1400 líneas antes. En móvil el logo queda bajo el topbar
+    con el drawer abierto (ya era así), así que allí solo se ven las luces.
 - **Para quitarla para siempre:** borrar el bloque CSS «Navidad», `#lpSnow`/`.lp-xmas-hat`/
-  `.lp-xmas-note` del HTML, `_isXmasSeason`/`_applySeason` y sus dos llamadas, la clave i18n y N33.
+  `.lp-xmas-note`/`.app-xmas-hat` del HTML, `_isXmasSeason`/`_applySeason` y sus tres llamadas, la clave i18n y N33.

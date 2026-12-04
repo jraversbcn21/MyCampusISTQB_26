@@ -2633,8 +2633,13 @@ const SAMPLE_Q = {
     Auth._applySeason(d(11, 4));
     check('N33 activa: reabrir la landing no duplica los copos', snow.innerHTML === first);
     Auth._applySeason(d(11, 26));
+    const appC = ctx.document.getElementById('app-container');
     check('N33 caducada: el 26 se quita la clase y se vacía la nieve',
-      !screen.classList.contains('xmas') && snow.innerHTML === '');
+      !screen.classList.contains('xmas') && snow.innerHTML === '' && !appC.classList.contains('xmas'));
+    Auth._applySeason(d(11, 4));
+    check('N33 app: #app-container también recibe la clase xmas en temporada',
+      appC.classList.contains('xmas'));
+    Auth._applySeason(d(11, 26));
 
     ctx.window.matchMedia = (q) => ({ matches: /reduce/.test(q) });
     Auth._applySeason(d(11, 10));
@@ -2647,7 +2652,11 @@ const SAMPLE_Q = {
     const authSrc = fs.readFileSync(path.join(ROOT, 'js', 'auth.js'), 'utf8');
     check('N33 cableado: _showAuthScreen y la ruta de fallo de carga llaman a _applySeason',
       /_showAuthScreen\(\) \{[\s\S]{0,300}?this\._applySeason\(\)/.test(authSrc)
-      && /_showLoadFailure\(\) \{[\s\S]{0,600}?this\._applySeason\(\)/.test(authSrc));
+      && /_showLoadFailure\(\) \{[\s\S]{0,600}?this\._applySeason\(\)/.test(authSrc)
+      && /async init\(\) \{[\s\S]{0,2500}?this\._applySeason\(\);[\s\S]{0,200}?if \(!supabaseClient\)/.test(authSrc));
+    check('N33 app markup: gorro del sidebar con aria-hidden dentro de .logo-icon',
+      /class="logo-icon"><svg[^>]*><use href="#i-graduation-cap"\/><\/svg><svg class="app-xmas-hat"[^>]*aria-hidden="true"/.test(
+        fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8')));
     const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
     check('N33 markup: #lpSnow y el gorro con aria-hidden, banda con data-i18n',
       /id="lpSnow" class="lp-snow" aria-hidden="true"/.test(html)
@@ -2655,12 +2664,18 @@ const SAMPLE_Q = {
       && /class="lp-xmas-note" data-i18n="lp_xmas_note"/.test(html));
     const css = fs.readFileSync(path.join(ROOT, 'css', 'styles.css'), 'utf8');
     check('N33 css: decoración oculta por defecto fuera de .xmas',
-      /\.lp-snow,\s*\.lp-xmas-hat,\s*\.lp-xmas-note \{ display: none; \}/.test(css));
+      /\.lp-snow,\s*\.lp-xmas-hat,\s*\.lp-xmas-note,\s*\.app-xmas-hat \{ display: none; \}/.test(css));
     const snowRule = (css.match(/#auth-screen\.xmas \.lp-snow \{[^}]*\}/) || [''])[0];
     check('N33 css: la nieve no intercepta clics ni desborda (pointer-events none, overflow hidden)',
       /pointer-events: none/.test(snowRule) && /overflow: hidden/.test(snowRule));
     const heroLights = (css.match(/#auth-screen\.xmas \.lp-hero::before \{[^}]*\}/) || [''])[0];
     check('N33 css: las luces del hero no interceptan clics', /pointer-events: none/.test(heroLights));
+    const topLights = (css.match(/#app-container\.xmas \.topbar::after \{[^}]*\}/) || [''])[0];
+    check('N33 css app: luces del topbar dentro de él (bottom: 0) y sin interceptar clics',
+      /pointer-events: none/.test(topLights) && /bottom: 0;/.test(topLights));
+    check('N33 css app: gorro del sidebar oculto por defecto y visible solo bajo #app-container.xmas',
+      /\.lp-xmas-note,\s*\.app-xmas-hat \{ display: none; \}/.test(css)
+      && /#app-container\.xmas \.app-xmas-hat \{[^}]*display: block;/.test(css));
     check('N33 css: la sección navideña va antes del bloque reduced-motion (no en el tail)',
       css.search(/#auth-screen\.xmas \.lp-snow \{/) > 0
       && css.search(/#auth-screen\.xmas \.lp-snow \{/) < css.indexOf('@media (prefers-reduced-motion: reduce)'));

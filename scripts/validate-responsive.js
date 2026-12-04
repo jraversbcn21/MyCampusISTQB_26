@@ -504,6 +504,30 @@ const measureDoc = () => {
         assert(width, 'navidad caducada (26-dic): sin decoración',
           !x.on && x.flakes === 0 && !x.snowVisible && !x.hatVisible && !x.noteVisible, JSON.stringify(x));
       }
+
+      // App con sesión (2026-12-05): gorro del sidebar + luces del topbar.
+      await bypassAuth(pX);
+      const a = await pX.evaluate(() => {
+        const hat = document.querySelector('.app-xmas-hat');
+        const tb = document.querySelector('.topbar');
+        const tbr = tb.getBoundingClientRect();
+        const lights = getComputedStyle(tb, '::after');
+        return {
+          on: document.getElementById('app-container').classList.contains('xmas'),
+          hat: !!hat && getComputedStyle(hat).display !== 'none',
+          lights: lights.content !== 'none' && lights.content !== 'normal',
+          lightsH: parseFloat(lights.height) || 0, tbH: tbr.height,
+          sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth,
+        };
+      });
+      if (label === 'xmas') {
+        assert(width, 'navidad app: gorro en el logo y luces en el topbar',
+          a.on && a.hat && a.lights && a.lightsH > 0 && a.lightsH < a.tbH, JSON.stringify(a));
+        assert(width, 'navidad app: sin scroll horizontal', a.sw <= a.cw, `sw=${a.sw} cw=${a.cw}`);
+      } else {
+        assert(width, 'navidad caducada (26-dic) app: sin gorro ni luces',
+          !a.on && !a.hat && !a.lights, JSON.stringify(a));
+      }
       await ctxX.close();
     }
   } finally {
