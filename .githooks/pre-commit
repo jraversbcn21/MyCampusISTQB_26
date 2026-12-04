@@ -44,4 +44,15 @@ if echo "$staged" | grep -qE '^(js/|index\.html|scripts/verify-runtime\.js)'; th
   fi
 fi
 
+# Lógica pura de la Edge Function submit-feedback (2026-12-05): Node puro,
+# sin red. Corre sobre el working tree, como el arnés de runtime.
+if echo "$staged" | grep -qE '^(supabase/functions/|scripts/verify-feedback-fn\.js$)'; then
+  echo "-> running scripts/verify-feedback-fn.js"
+  if ! node scripts/verify-feedback-fn.js; then
+    echo ""
+    echo "Commit aborted: scripts/verify-feedback-fn.js is failing (see above)."
+    exit 1
+  fi
+fi
+
 exit 0

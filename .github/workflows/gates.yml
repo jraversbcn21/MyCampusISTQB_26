@@ -1,6 +1,6 @@
 name: gates
 
-# Los 4 gates rapidos (Node puro, sin npm install) en cada push.
+# Los 5 gates rapidos (Node puro, sin npm install) en cada push.
 # validate-responsive.js queda fuera a proposito: necesita Playwright/Chromium
 # y es un paso manual pre-release (ver CLAUDE.md).
 on: [push]
@@ -21,3 +21,4 @@ jobs:
       - run: node scripts/validate-content.js
       - run: node scripts/verify-runtime.js
       - run: node scripts/validate-contrast.js
+      - run: node scripts/verify-feedback-fn.js

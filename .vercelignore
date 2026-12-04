@@ -4,5 +4,6 @@ ISTQB 2026/
 .superpowers/
 docs/
 scripts/
+supabase/
 .gitignore
 CLAUDE.md
