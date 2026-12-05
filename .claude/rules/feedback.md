@@ -35,8 +35,22 @@ y en la app. Spec: `docs/superpowers/specs/2026-12-05-feedback-button-design.md`
   tienen `ip_hash` distinto aunque compartían la conexión: esperado (IPv6 por dispositivo y/o el
   escritorio saliendo por la VPN/proxy corporativo), no un fallo del límite. Para comparar hashes
   sin mostrarlos: `select count(*), count(distinct ip_hash) from public.feedback;`.
-- **Aún pendiente:** la prueba de `cf-connecting-ip` (dos envíos válidos en <10 min desde el
-  mismo equipo con `X-Forwarded-For` distintos → el segundo debe dar 429). El aviso amarillo de
+- **Límite por IP verificado contra cabeceras falsas (2026-12-05).** Tokens reales resueltos por
+  Jorge en su Chrome y enviados con `curl` desde el mismo equipo:
+  - envío limpio → 200;
+  - envío con `X-Forwarded-For` + `X-Real-IP` falsos, dentro de los 10 min → **429**
+    (`retryAfterSec` 600).
+  - **`CF-Connecting-IP` enviado por el cliente lo corta Cloudflare en el borde** (403
+    `text/plain`, `error code: 1000`, sin `x-sb-edge-region`): la petición nunca llega a la
+    función. Por eso esa cabecera es fiable.
+  - **Ojo al diagnosticar:** un 403 sin `x-sb-edge-region` ni JSON es ese corte de Cloudflare, no
+    un captcha rechazado (este devuelve `{"error":"captcha"}`).
+
+  Un token resuelto en Chrome vale enviado desde `curl` (el envío limpio dio 200). Patrón para
+  repetir la prueba: en consola,
+  `copy(document.querySelector('#fbCaptcha [name="cf-turnstile-response"]').value)` con la ventana
+  abierta y sin enviar. Filas de prueba: `delete from public.feedback where comment like 'TEST 429%';`.
+- **Aviso de Cloudflare pendiente de mirar:** el aviso amarillo de
   Cloudflare «Siteverify isn't being called» seguía tras los dos envíos (estadística con retraso;
   la función SÍ llama a siteverify: sin eso no habría filas). No usar «Fix with Spin»: es un
   prompt para integrar Turnstile desde cero.
@@ -193,7 +207,8 @@ y en la app. Spec: `docs/superpowers/specs/2026-12-05-feedback-button-design.md`
      `x-sb-edge-region: eu-west-3`** (si no, el feedback no se procesa en París).
      **Comprobar que `cf-connecting-ip` llega a la función:** dos envíos válidos (captcha real)
      en menos de 10 min con distinto `X-Forwarded-For` falsificado → el segundo **debe** dar 429.
-     Si da 200, la IP sale de XFF (falsificable) y el límite por IP no sirve.
+     Si da 200, la IP sale de XFF (falsificable) y el límite por IP no sirve. (✅ Hecho el
+     2026-12-05: dio 429. Ver «Límite por IP verificado» arriba.)
   3. Desplegar el cliente (Vercel), `verify-prod.sh`, y un envío real en la landing y otro con
      sesión.
 
