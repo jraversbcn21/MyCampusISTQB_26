@@ -1776,10 +1776,24 @@ y en la app. Spec: `docs/superpowers/specs/2026-12-05-feedback-button-design.md`
 `docs/superpowers/plans/2026-12-05-feedback-button.md`. Commits `79b0f86` (backend), `595c73c`
 (IP), `f8ff209` (cliente), `41fc09b` (CSS), más el de esta documentación.
 
-**Estado en producción: código en `master`, AÚN NO ACTIVO.** Pendiente de los pasos de Jorge en
-Supabase (tabla + secretos + despliegue de la función) y del despliegue del cliente, en el orden de
-puesta en marcha de abajo. Hasta entonces producción no tiene el botón (el cliente no se ha
-desplegado). Actualizar esta línea tras la puesta en marcha.
+**Estado en producción (2026-12-05): ACTIVO.** Puesta en marcha en el orden de abajo:
+- Jorge creó la tabla (`pg_policies` → 0 filas; privilegios solo `postgres`/`service_role`) y los
+  secretos `TURNSTILE_SECRET` e `IP_HASH_SALT`.
+- Función desplegada con `npx supabase@3.5.0 functions deploy submit-feedback
+  --remote=lksgfimyijkrvqxainuj --use-api --yes` (la CLI exige `--yes` en modo agente; el login lo
+  hizo Jorge en un PowerShell interactivo, porque `supabase login` no funciona sin TTY).
+- Comprobado con `curl`: preflight 204 con CORS correcto; `x-sb-edge-region: eu-west-3`; token
+  falso → 403 `captcha` (prueba de que `TURNSTILE_SECRET` está y se llama a siteverify); token
+  vacío → 400; honeypot → 200 falso; sin JWT → 401 del gateway; `SELECT`/`INSERT` directos a
+  `/rest/v1/feedback` con la anon key → `42501 permission denied`.
+- Después se desplegó el cliente.
+- Pendiente manual de Jorge: un envío real desde la landing y otro con sesión, y la prueba de
+  `cf-connecting-ip` (dos envíos válidos con `X-Forwarded-For` distintos → el segundo, 429).
+- **Claves heredadas:** el panel marca `SUPABASE_ANON_KEY`/`SUPABASE_SERVICE_ROLE_KEY` como
+  *deprecated* (Supabase migra a claves publishable/secret). Hoy funcionan; el día que se migre
+  hay que adaptar a la vez esta función (`index.ts` lee esas dos variables y depende de
+  `verify_jwt` con JWT) y `js/config.js`.
+- La CLI deja `supabase/.temp/` (estado local del proyecto enlazado): está en `.gitignore`.
 
 **Arquitectura:**
 
