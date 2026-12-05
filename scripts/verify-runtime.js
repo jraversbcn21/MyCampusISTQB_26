@@ -30,7 +30,7 @@ function makeEl(id) {
     },
     addEventListener(t, fn) { (el._listeners[t] = el._listeners[t] || []).push(fn); },
     appendChild(c) { el._children.push(c); return c; },
-    removeChild() {}, remove() {}, focus() {}, select() {}, blur() {},
+    removeChild() {}, remove() { el._removed = true; }, focus() {}, select() {}, blur() {},
     setAttribute(k, v) { el._attrs[k] = v; },
     getAttribute(k) { return k in el._attrs ? el._attrs[k] : null; },
     removeAttribute(k) { delete el._attrs[k]; },
@@ -50,6 +50,14 @@ function makeDocument() {
       return this._els.get(id);
     },
     querySelector(sel) {
+      // script[src*="…"] (cargadores de Turnstile, N31/N34): como un DOM real,
+      // solo devuelve un <script> inyectado (y no retirado) cuyo src contenga
+      // el fragmento; si no hay ninguno, null.
+      const scriptSel = /^script\[src\*="([^"]+)"\]$/.exec(sel);
+      if (scriptSel) {
+        return this.body._children.find(c => c.tagName === 'SCRIPT' && !c._removed
+          && typeof c.src === 'string' && c.src.includes(scriptSel[1])) || null;
+      }
       if (!this._qs.has(sel)) this._qs.set(sel, makeEl('qs:' + sel));
       return this._qs.get(sel);
     },
@@ -2395,7 +2403,7 @@ const SAMPLE_Q = {
     // P1 — scripts diferidos (orden intacto, no bloquean el primer render)
     const scriptTags = [...html.matchAll(/<script\b[^>]*\bsrc="([^"]+)"[^>]*>/g)];
     check(`N30 P1: los ${scriptTags.length} <script src> llevan defer`,
-      // 2 del <head> (Sentry, supabase-js) + los locales de ORDER (14 → 15 con feedback.js).
+      // 2 del <head> (Sentry, supabase-js) + los locales de ORDER: 13 → 14 <script src> con feedback.js.
       scriptTags.length === ORDER.length + 2 && scriptTags.every(m => /\sdefer\b/.test(m[0])));
     const order = scriptTags.map(m => m[1]).filter(s => s.startsWith('js/')).map(s => s.slice(3));
     check('N30 P1: el orden de los scripts locales sigue siendo el de ORDER',
@@ -2742,9 +2750,10 @@ const SAMPLE_Q = {
       !/Feedback: typeof Feedback/.test(authSrc));
 
     const mkTurnstile = () => {
-      const t = { renders: [], resets: [] };
+      const t = { renders: [], resets: [], removed: [] };
       t.render = (el, o) => { t.renders.push(o); t.opts = o; return 'fbw'; };
       t.reset = (id) => { t.resets.push(id); };
+      t.remove = (id) => { t.removed.push(id); };
       return t;
     };
     const resp = (status, body, headers) => Promise.resolve({
@@ -2760,6 +2769,16 @@ const SAMPLE_Q = {
         fetchImpl: o.fetchImpl || (() => resp(200, { ok: true })) });
       await ctx.Auth.init();
       ctx.window.turnstile = mkTurnstile();
+      // Reloj virtual: _sleep avanza el reloj en vez de dormir (la espera de la
+      // trampa de tiempo se prueba sin gastar 3 s reales por envío).
+      let skew = 0;
+      ctx.sleeps = [];
+      ctx.advance = (ms) => { skew += ms; };
+      ctx.Feedback._now = () => Date.now() + skew;
+      ctx.Feedback._sleep = async (ms) => {
+        ctx.sleeps.push({ ms, sending: ctx.Feedback._sending, btnDisabled: ctx.document.getElementById('fbSubmit').disabled });
+        skew += ms;
+      };
       return ctx;
     };
     const el = (ctx, id) => ctx.document.getElementById(id);
@@ -2826,7 +2845,7 @@ const SAMPLE_Q = {
       let body = {};
       try { body = JSON.parse(f.init.body); } catch (e) {}
       check('N34 envío: POST a /functions/v1/submit-feedback con apikey y Bearer anon sin sesión',
-        ctx.calls.fetches.length === 1 && /\/functions\/v1\/submit-feedback$/.test(f.url)
+        ctx.calls.fetches.length === 1 && /\/functions\/v1\/submit-feedback\?forceFunctionRegion=eu-west-3$/.test(f.url)
         && f.init.method === 'POST' && hdr['Content-Type'] === 'application/json'
         && typeof hdr.apikey === 'string' && hdr.apikey.length > 0 && hdr.Authorization === 'Bearer ' + hdr.apikey);
       check('N34 payload: sin user_id; con captchaToken, hp, elapsedMs y los 8 campos del contrato',
@@ -2835,6 +2854,9 @@ const SAMPLE_Q = {
         && body.rating === 4 && body.kind === 'bug' && body.comment === 'Hola <img src=x onerror=alert(1)>'
         && body.page === 'landing' && (body.lang === 'es' || body.lang === 'en')
         && Object.keys(body).sort().join(',') === 'captchaToken,comment,elapsedMs,hp,kind,lang,page,rating');
+      check('N34 región: la URL fija París con ?forceFunctionRegion=eu-west-3 (parámetro, sin cabecera x-region: CORS intacto)',
+        typeof f.url === 'string' && f.url.includes('forceFunctionRegion=eu-west-3')
+        && !Object.keys(hdr).some(k => k.toLowerCase() === 'x-region'));
       check('N34 tipo: flecha derecha sobre Opinión selecciona Bug (preventDefault)', pd && ctx.Feedback._kind === 'bug');
       const left = until(ctx) - Date.now();
       check('N34 200: enfriamiento de 10 min guardado y botón aria-disabled + fb-cooling (sin disabled real)',
@@ -2929,6 +2951,119 @@ const SAMPLE_Q = {
         ctx.calls.fetches.length === 0 && el(ctx, 'fbMsg').textContent === ctx.i18n.t('fb_error'));
     }
 
+    // Fix del review final 2: la trampa de tiempo no debe tirar a humanos rápidos
+    {
+      const ctx = await setup();
+      fireEl(el(ctx, 'fbFab'), 'click', {});
+      el(ctx, 'fbStar5')._listeners.click[0]({});
+      ctx.window.turnstile.opts.callback('tok-fast');
+      ctx.advance(1000); // envío 1 s después de abrir
+      await ctx.Feedback.submit();
+      const f = ctx.calls.fetches.find(x => /submit-feedback/.test(x.url));
+      let b = {};
+      try { b = JSON.parse(f.init.body); } catch (e) {}
+      check('N34 humano rápido: un envío 1 s tras abrir espera lo que falta (+margen), en estado «enviando», y manda elapsedMs ≥ 3000',
+        ctx.sleeps.length === 1 && ctx.sleeps[0].ms >= 2000 && ctx.sleeps[0].ms <= 2200
+        && ctx.sleeps[0].sending === true && ctx.sleeps[0].btnDisabled === true
+        && !!f && b.elapsedMs >= 3000);
+      const ctxS = await setup();
+      fireEl(el(ctxS, 'fbFab'), 'click', {});
+      el(ctxS, 'fbStar3')._listeners.click[0]({});
+      ctxS.window.turnstile.opts.callback('tok-slow');
+      ctxS.advance(5000);
+      await ctxS.Feedback.submit();
+      check('N34 humano normal: con más de 3 s desde la apertura no hay espera extra',
+        ctxS.sleeps.length === 0 && ctxS.calls.fetches.length === 1);
+    }
+
+    // Fix del review final 3: tope del enfriamiento (1 h, el máximo que pide el servidor)
+    {
+      const ls = makeLocalStorage();
+      ls.setItem('mycampus_feedback_until', String(Date.now() + 30 * 24 * 3600 * 1000));
+      const ctx = await setup({ localStorage: ls });
+      const fab = el(ctx, 'fbFab');
+      const left = until(ctx) - Date.now();
+      check('N34 tope de enfriamiento: un valor manipulado a 30 días se recorta a ≤60 min y se reescribe (el botón sigue enfriando)',
+        left > 59 * 60000 && left <= 60 * 60000 && fab.getAttribute('aria-disabled') === 'true');
+      fireEl(fab, 'click', {});
+      check('N34 tope de enfriamiento: la ventana anuncia como mucho 60 min',
+        el(ctx, 'fbDoneText').textContent === ctx.i18n.t('fb_cooldown').split('{min}').join('60'));
+      ctx.Feedback._setCooldown(30 * 24 * 3600 * 1000);
+      const left2 = until(ctx) - Date.now();
+      check('N34 tope de temporizador: ningún setTimeout de reactivación pasa de 1 h (ni de 2^31-1)',
+        left2 <= 60 * 60000 && ctx.Feedback._cooldownDelay(ctx.Feedback._cooldownLeftMs()) <= 60 * 60000 + 50
+        && ctx.Feedback._cooldownDelay(30 * 24 * 3600 * 1000) === 2147483647
+        && /setTimeout\(\(\) => this\._applyCooldown\(\), this\._cooldownDelay\(left\)\)/.test(fbSrc));
+    }
+
+    // Fix del review final 4: widget re-pintado si cambian tema o idioma
+    {
+      const ctx = await setup();
+      const fab = el(ctx, 'fbFab'), ts = ctx.window.turnstile;
+      fireEl(fab, 'click', {}); // landing: tema dark
+      ctx.Feedback.close();
+      ctx.Auth._hideAuthScreen();
+      ctx.document.body.setAttribute('data-theme', 'light');
+      fireEl(fab, 'click', {});
+      const themeOk = ts.renders.length === 2 && ts.removed.includes('fbw') && ts.opts.theme === 'light';
+      ctx.Feedback.close();
+      const resetsBefore = ts.resets.length;
+      fireEl(fab, 'click', {}); // sin cambios → solo reset
+      const sameOk = ts.renders.length === 2 && ts.resets.length > resetsBefore && ts.removed.length === 1;
+      ctx.Feedback.close();
+      ctx.i18n.lang = ctx.i18n.lang === 'en' ? 'es' : 'en';
+      const want = ctx.i18n.lang;
+      fireEl(fab, 'click', {});
+      check('N34 captcha: con otro tema u otro idioma se quita (turnstile.remove) y se re-pinta; sin cambios solo reset',
+        themeOk && sameOk && ts.renders.length === 3 && ts.removed.length === 2 && ts.opts.language === want);
+    }
+
+    // Fix del review final 5: el estado 'failed' del captcha se recupera
+    {
+      const ctx = await setup();
+      ctx.window.turnstile = undefined;
+      const live = () => ctx.document.body._children.filter(c => c.tagName === 'SCRIPT' && !c._removed);
+      const fab = el(ctx, 'fbFab');
+      fireEl(fab, 'click', {}); // reutiliza la etiqueta de la tarjeta de acceso
+      const authTag = live()[0];
+      fireEl(authTag, 'error', {}); // Cloudflare bloqueado
+      const failedOk = ctx.Feedback._captchaState === 'failed' && ctx.Auth._captchaState === 'failed' && live().length === 0;
+      ctx.Feedback.close();
+      fireEl(fab, 'click', {}); // reintento: sin etiqueta → se inyecta otra
+      const retryTags = live();
+      const retryOk = ctx.Feedback._captchaState === 'loading' && retryTags.length === 1 && retryTags[0] !== authTag;
+      ctx.window.turnstile = mkTurnstile();
+      fireEl(retryTags[0], 'load', {});
+      check('N34 captcha: tras un fallo de carga (etiqueta retirada) la siguiente apertura reintenta y pinta',
+        failedOk && retryOk && ctx.Feedback._captchaState === 'ready' && ctx.window.turnstile.renders.length === 1);
+      const ctx2 = await setup(); // window.turnstile disponible
+      ctx2.Feedback._captchaState = 'failed';
+      ctx2.Auth._captchaState = 'failed';
+      fireEl(el(ctx2, 'fbFab'), 'click', {});
+      check('N34 captcha: Auth en failed no bloquea a Feedback si window.turnstile existe',
+        ctx2.Feedback._captchaState === 'ready' && ctx2.window.turnstile.renders.length === 1);
+    }
+
+    // Fix del review final 6: Auth no inyecta un segundo script si Feedback ya lo hizo
+    {
+      const ctx = loadApp({ supabase: makeSupabaseMock({ session: null }) });
+      const authKey = ctx.Auth._captchaSiteKey;
+      ctx.Auth._captchaSiteKey = ''; // la tarjeta aún no carga nada
+      await ctx.Auth.init();
+      const live = () => ctx.document.body._children.filter(c => c.tagName === 'SCRIPT' && !c._removed);
+      ctx.Feedback._loadCaptcha(); // Feedback inyecta primero
+      const afterFb = live().length;
+      ctx.Auth._captchaSiteKey = authKey || '0x4AAAA-test-key';
+      ctx.Auth._captchaState = 'off';
+      ctx.Auth._loadCaptcha();
+      const tags = live();
+      ctx.window.turnstile = mkTurnstile();
+      if (tags[0]) fireEl(tags[0], 'load', {});
+      check('N34/N31 cargador: Auth reutiliza el script que ya inyectó Feedback (una sola etiqueta, los dos pintan)',
+        afterFb === 1 && tags.length === 1 && ctx.Auth._captchaState === 'ready'
+        && ctx.Feedback._captchaState === 'ready' && ctx.window.turnstile.renders.length === 2);
+    }
+
     // Teclado de las estrellas + Escape + clic en el fondo
     {
       const ctx = await setup();
@@ -3021,6 +3156,9 @@ const SAMPLE_Q = {
         && /width:\s*48px/.test(m768[0]) && /height:\s*48px/.test(m768[0]) && /border-radius:\s*50%/.test(m768[0])
         && /padding:\s*0/.test(m768[0]) && /bottom:\s*calc\(84px\s*\+\s*env\(safe-area-inset-bottom/.test(m768[0])
         && /\.fb-fab span \{[^}]*display:\s*none/.test(m768[0]));
+      check('N34 css: ≤768 el botón se oculta con el drawer abierto (body.drawer-open, la clase de App._setDrawerOpen)',
+        !!m768 && /\n\s*body\.drawer-open \.fb-fab \{[^}]*display:\s*none/.test(m768[0])
+        && /document\.body\.classList\[open \? 'add' : 'remove'\]\('drawer-open'\)/.test(fs.readFileSync(path.join(ROOT, 'js', 'app.js'), 'utf8')));
       check('N34 css: toasts por encima de los dos botones (136px; 144px en ≤768, tras la base)',
         /\.toast-container \{[^}]*bottom:\s*calc\(136px\s*\+\s*env\(safe-area-inset-bottom/.test(css)
         && !!m768 && /\.toast-container \{[^}]*bottom:\s*calc\(144px\s*\+\s*env\(safe-area-inset-bottom/.test(m768[0])

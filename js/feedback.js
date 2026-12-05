@@ -9,9 +9,26 @@
    landing #toastContainer está oculto dentro de #app-container).
    =================================================== */
 
+/* Región fija de la Edge Function: París (eu-west-3).
+   https://supabase.com/docs/guides/functions/regional-invocation
+   Por defecto Supabase ejecuta la función en la región más cercana al
+   usuario; privacy.html promete que el feedback se TRATA en la UE, así que
+   se fija con el parámetro de consulta forceFunctionRegion (no con la
+   cabecera x-region: un parámetro no añade cabeceras y no toca CORS).
+   Contrapartida aceptada: con región fija no hay conmutación a otra región
+   si París cae (el envío fallaría con fb_error, la app sigue funcionando). */
+const FEEDBACK_FN_REGION = 'eu-west-3';
+
 const Feedback = {
   COOLDOWN_KEY: 'mycampus_feedback_until',
   COOLDOWN_MS: 10 * 60 * 1000,
+  // El servidor nunca pide más de 1 h de espera (retryAfterSec máximo 3600).
+  // Un valor guardado más lejano es una manipulación o un error: se recorta.
+  MAX_COOLDOWN_MS: 60 * 60 * 1000,
+  // Tope de setTimeout en los navegadores (2^31-1 ms): por encima dispara ya.
+  MAX_TIMER_MS: 2147483647,
+  // Mismo umbral que MIN_ELAPSED_MS en logic.mjs (trampa de tiempo).
+  MIN_ELAPSED_MS: 3000,
   MAX_COMMENT: 1000,
   KINDS: ['opinion', 'bug', 'suggestion'],
   _KIND_IDS: { opinion: 'fbKindOpinion', bug: 'fbKindBug', suggestion: 'fbKindSuggestion' },
@@ -28,8 +45,18 @@ const Feedback = {
   _captchaState: 'off',
   _captchaToken: null,
   _captchaWidgetId: null,
+  // Tema e idioma con los que se pintó el widget (para re-pintarlo si cambian).
+  _captchaRenderedTheme: null,
+  _captchaRenderedLang: null,
 
   _el(id) { return document.getElementById(id); },
+  // Reloj y espera inyectables: el arnés (N34) los sustituye por un reloj
+  // virtual para probar la espera de la trampa de tiempo sin dormir 3 s.
+  _now() { return Date.now(); },
+  _sleep(ms) { return new Promise(resolve => setTimeout(resolve, ms)); },
+  _endpoint() {
+    return SUPABASE_URL + '/functions/v1/submit-feedback?forceFunctionRegion=' + FEEDBACK_FN_REGION;
+  },
   _t(key) { return typeof i18n !== 'undefined' ? i18n.t(key) : key; },
   // Sustitución de parámetros sin regex (ni patrones $ de replace): el
   // resultado solo va a textContent/aria-label, nunca a innerHTML.
@@ -93,12 +120,27 @@ const Feedback = {
   },
 
   /* ===== ENFRIAMIENTO (experiencia de usuario; el límite real es del servidor) ===== */
+  // Un valor más allá de ahora + 1 h (MAX_COOLDOWN_MS) no lo ha puesto este
+  // cliente (el servidor nunca pide más): se RECORTA a ahora + 1 h y se
+  // reescribe. Recortar (y no borrar) respeta una espera legítima sin dejar
+  // que un valor manipulado bloquee el botón 30 días. Reescribirlo es
+  // necesario: si solo se recortara al leer, «ahora + 1 h» se movería con el
+  // reloj y el enfriamiento no caducaría nunca.
   _cooldownUntil() {
     try {
-      const v = Number(localStorage.getItem(this.COOLDOWN_KEY));
-      return Number.isFinite(v) ? v : 0;
+      let v = Number(localStorage.getItem(this.COOLDOWN_KEY));
+      if (!Number.isFinite(v)) return 0;
+      const max = Date.now() + this.MAX_COOLDOWN_MS;
+      if (v > max) {
+        v = max;
+        try { localStorage.setItem(this.COOLDOWN_KEY, String(v)); } catch (e) {}
+      }
+      return v;
     } catch (e) { return 0; }
   },
+
+  // Retardo del temporizador de reactivación, nunca por encima de 2^31-1 ms.
+  _cooldownDelay(left) { return Math.min(left + 50, this.MAX_TIMER_MS); },
 
   _cooldownLeftMs(now) {
     const left = this._cooldownUntil() - (typeof now === 'number' ? now : Date.now());
@@ -106,7 +148,8 @@ const Feedback = {
   },
 
   _setCooldown(ms) {
-    try { localStorage.setItem(this.COOLDOWN_KEY, String(Date.now() + ms)); } catch (e) {}
+    const capped = Math.min(Math.max(0, ms), this.MAX_COOLDOWN_MS);
+    try { localStorage.setItem(this.COOLDOWN_KEY, String(Date.now() + capped)); } catch (e) {}
     this._applyCooldown();
   },
 
@@ -120,7 +163,7 @@ const Feedback = {
       else fab.removeAttribute('aria-disabled');
       fab.classList.toggle('fb-cooling', left > 0);
     }
-    if (left > 0) this._cooldownTimer = setTimeout(() => this._applyCooldown(), left + 50);
+    if (left > 0) this._cooldownTimer = setTimeout(() => this._applyCooldown(), this._cooldownDelay(left));
   },
 
   _minutesLeft(ms) { return Math.max(1, Math.ceil(ms / 60000)); },
@@ -145,7 +188,7 @@ const Feedback = {
 
     this._showForm();
     this._resetForm();
-    this._openedAt = Date.now();
+    this._openedAt = this._now();
     this._loadCaptcha();
     const first = this._el('fbStar1');
     if (first && typeof first.focus === 'function') first.focus();
@@ -278,23 +321,66 @@ const Feedback = {
      Se carga solo al abrir la ventana. Si la tarjeta de acceso ya inyectó el
      script de Cloudflare, se reutiliza (window.turnstile o su evento load):
      nunca se inyecta dos veces. */
+  _findScript() {
+    try { return document.querySelector('script[src*="challenges.cloudflare.com/turnstile"]'); } catch (e) { return null; }
+  },
+
+  _captchaTheme() {
+    const bodyTheme = document.body && document.body.getAttribute ? document.body.getAttribute('data-theme') : null;
+    return this._isLanding() ? 'dark' : (bodyTheme === 'light' ? 'light' : 'dark');
+  },
+  _captchaLang() { return (typeof i18n !== 'undefined' && i18n.lang) || 'auto'; },
+
   _loadCaptcha() {
     if (!this._siteKey()) { this._captchaState = 'failed'; return; }
-    if (this._captchaState === 'ready') { this._resetCaptcha(); return; }
+    const hasTs = typeof window !== 'undefined' && !!window.turnstile;
+    // Recuperación de 'failed': un fallo de carga quita su <script> (ver el
+    // listener de error), así que sin etiqueta se puede reintentar; y si
+    // window.turnstile ya existe (la cargó otro), basta con pintar.
+    if (this._captchaState === 'failed') {
+      if (hasTs || !this._findScript()) this._captchaState = 'off';
+      else return;
+    }
+    if (this._captchaState === 'ready') {
+      // Widget pintado con otro tema (login/logout, cambio de tema) u otro
+      // idioma: Turnstile no los cambia en caliente → quitar y re-pintar.
+      if (this._captchaRenderedTheme !== this._captchaTheme() || this._captchaRenderedLang !== this._captchaLang()) {
+        this._removeCaptcha();
+        this._renderCaptcha();
+      } else {
+        this._resetCaptcha();
+      }
+      return;
+    }
     if (this._captchaState === 'loading') return;
     this._captchaState = 'loading';
-    if (typeof window !== 'undefined' && window.turnstile) { this._renderCaptcha(); return; }
-    if (typeof Auth !== 'undefined' && Auth._captchaState === 'failed') { this._captchaState = 'failed'; return; }
-    let s = null;
-    try { s = document.querySelector('script[src*="challenges.cloudflare.com/turnstile"]'); } catch (e) {}
+    if (hasTs) { this._renderCaptcha(); return; }
+    let s = this._findScript();
+    // El script de la tarjeta de acceso falló y su etiqueta sigue ahí: su
+    // evento load no llegará nunca. Solo cuenta si NO hay window.turnstile
+    // (ya comprobado arriba).
+    if (s && typeof Auth !== 'undefined' && Auth._captchaState === 'failed') { this._captchaState = 'failed'; return; }
     if (!s) {
       s = document.createElement('script');
       s.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
       s.async = true;
       (document.head || document.body).appendChild(s);
     }
-    s.addEventListener('load', () => this._renderCaptcha());
-    s.addEventListener('error', () => { this._captchaState = 'failed'; });
+    const tag = s;
+    tag.addEventListener('load', () => this._renderCaptcha());
+    tag.addEventListener('error', () => {
+      this._captchaState = 'failed';
+      // Sin la etiqueta fallida, la próxima apertura puede reintentar.
+      try { if (typeof tag.remove === 'function') tag.remove(); } catch (e) {}
+    });
+  },
+
+  _removeCaptcha() {
+    if (this._captchaWidgetId !== null && window.turnstile && typeof window.turnstile.remove === 'function') {
+      try { window.turnstile.remove(this._captchaWidgetId); } catch (e) {}
+    }
+    this._captchaWidgetId = null;
+    this._captchaToken = null;
   },
 
   _renderCaptcha() {
@@ -304,17 +390,19 @@ const Feedback = {
       const form = this._el('fbForm');
       const w = form && form.clientWidth;
       const narrow = typeof w === 'number' && w > 0 && w < 300;
-      const bodyTheme = document.body && document.body.getAttribute ? document.body.getAttribute('data-theme') : null;
+      const theme = this._captchaTheme(), language = this._captchaLang();
       this._captchaWidgetId = window.turnstile.render(el, {
         sitekey: this._siteKey(),
         action: 'feedback',
-        theme: this._isLanding() ? 'dark' : (bodyTheme === 'light' ? 'light' : 'dark'),
+        theme,
         size: narrow ? 'compact' : 'normal',
-        language: (typeof i18n !== 'undefined' && i18n.lang) || 'auto',
+        language,
         callback: (token) => { this._captchaToken = token; },
         'expired-callback': () => { this._captchaToken = null; },
         'error-callback': () => { this._captchaToken = null; },
       });
+      this._captchaRenderedTheme = theme;
+      this._captchaRenderedLang = language;
       this._captchaState = 'ready';
     } catch (e) {
       this._captchaState = 'failed';
@@ -347,7 +435,7 @@ const Feedback = {
       page: this._page(),
       captchaToken: token,
       hp: hp && typeof hp.value === 'string' ? hp.value : '',
-      elapsedMs: Math.max(0, Date.now() - (this._openedAt || Date.now())),
+      elapsedMs: Math.max(0, this._now() - (this._openedAt || this._now())),
     };
   },
 
@@ -378,11 +466,18 @@ const Feedback = {
 
     this._message('');
     this._setSending(true);
-    const payload = this._buildPayload(token);
     let status = 0, data = null, res = null;
     try {
+      // Trampa de tiempo: el servidor descarta EN SILENCIO (200 falso) los
+      // envíos con elapsedMs < 3000. Una persona rápida (estrella + captcha
+      // resuelto al instante) perdería su feedback sin saberlo, así que el
+      // cliente espera lo que falte (+100 ms de margen) en estado «enviando»
+      // antes de mandar. Espera con setTimeout (nunca transitionend).
+      const waitMs = this.MIN_ELAPSED_MS - (this._now() - (this._openedAt || 0));
+      if (this._openedAt && waitMs > 0) await this._sleep(waitMs + 100);
+      const payload = this._buildPayload(token);
       const accessToken = await this._accessToken();
-      res = await fetch(SUPABASE_URL + '/functions/v1/submit-feedback', {
+      res = await fetch(this._endpoint(), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -409,8 +504,9 @@ const Feedback = {
         sec = Number(res.headers.get('Retry-After'));
       }
       if (!(sec > 0)) sec = this.COOLDOWN_MS / 1000;
-      this._setCooldown(sec * 1000);
-      this._showDone(this._t('fb_label'), this._fmt('fb_cooldown', { min: this._minutesLeft(sec * 1000) }));
+      const waitMs = Math.min(sec * 1000, this.MAX_COOLDOWN_MS);
+      this._setCooldown(waitMs);
+      this._showDone(this._t('fb_label'), this._fmt('fb_cooldown', { min: this._minutesLeft(waitMs) }));
     } else if (status === 403) {
       this._message(this._t('fb_captcha_failed'), 'error');
     } else {

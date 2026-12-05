@@ -15,7 +15,11 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.110.0';
 import { corsHeaders, isTrap, rateDecision, turnstileOk, validatePayload } from './logic.mjs';
 
-const MAX_BODY_BYTES = 4096;
+/* Tope del cuerpo en bytes: 8 KB. Un comentario de 1000 caracteres en UTF-8
+   (emojis, acentos) más un token de Turnstile de hasta 2048 y el JSON puede
+   acercarse a 4 KB; 8 KB deja margen sin rechazar a nadie legítimo. El tope
+   real del contenido lo ponen los validadores de cada campo (logic.mjs). */
+const MAX_BODY_BYTES = 8192;
 const SITEVERIFY_URL = 'https://challenges.cloudflare.com/turnstile/v0/siteverify';
 const EXPECTED_ACTION = 'feedback';
 
@@ -105,7 +109,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
     /* Capa 1: tamaño + validación estricta. */
     const raw = await readBodyCapped(req, MAX_BODY_BYTES);
-    if (raw === null) return json(400, { error: 'invalid' }, cors);   // >4 KB: la spec pide 400
+    if (raw === null) return json(400, { error: 'invalid' }, cors);   // >8 KB: la spec pide 400
     let body: unknown;
     try {
       body = JSON.parse(raw);

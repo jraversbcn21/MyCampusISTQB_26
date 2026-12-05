@@ -176,13 +176,26 @@ const Auth = {
     if (!this._captchaSiteKey || this._captchaState !== 'off') return;
     this._captchaState = 'loading';
     if (window.turnstile) { this._renderCaptcha(); return; }
-    const s = document.createElement('script');
-    s.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
-    s.async = true;
+    // Si la ventana de feedback (js/feedback.js) ya inyectó el script de
+    // Cloudflare, se reutiliza esperando su load: nunca dos etiquetas (dos
+    // cargas de api.js se pisan). Mismo cargador que Feedback._loadCaptcha.
+    let s = null;
+    try { s = document.querySelector('script[src*="challenges.cloudflare.com/turnstile"]'); } catch (e) {}
+    const injected = !s;
+    if (injected) {
+      s = document.createElement('script');
+      s.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+      s.async = true;
+    }
+    const tag = s;
     // load solo dispara tras ejecutar el script → window.turnstile ya existe.
-    s.addEventListener('load', () => this._renderCaptcha());
-    s.addEventListener('error', () => this._captchaFailed());
-    (document.head || document.body).appendChild(s);
+    tag.addEventListener('load', () => this._renderCaptcha());
+    tag.addEventListener('error', () => {
+      // Sin la etiqueta fallida, la ventana de feedback puede reintentar.
+      try { if (typeof tag.remove === 'function') tag.remove(); } catch (e) {}
+      this._captchaFailed();
+    });
+    if (injected) (document.head || document.body).appendChild(tag);
   },
 
   _renderCaptcha() {

@@ -120,8 +120,9 @@
         dirección IP en sí nunca se guarda, y el hash no permite recuperarla.</li>
       </ul>
       <p>Este formulario también está protegido por Cloudflare Turnstile (ver el punto 4),
-      que se carga solo al abrirlo. El feedback se guarda en la misma base de datos que el
-      resto de tus datos (Supabase, región UE, París) y nadie puede leerlo desde la
+      que se carga solo al abrirlo. El feedback se procesa (la función de servidor que lo
+      valida se ejecuta fijada en la región UE de París) y se guarda en la misma base de
+      datos que el resto de tus datos (Supabase, región UE, París), y nadie puede leerlo desde la
       aplicación: solo el responsable del proyecto lo consulta, para mejorar la plataforma.
       Tu navegador recuerda en su almacenamiento local, durante un rato tras un envío (como
       máximo una hora), que acabas de mandar uno, para no ofrecerte enviar otro enseguida. Si quieres que
@@ -264,8 +265,9 @@
         itself is never stored, and the hash cannot be turned back into it.</li>
       </ul>
       <p>This form is also protected by Cloudflare Turnstile (see section 4), which only
-      loads when you open it. Feedback is stored in the same database as the rest of your
-      data (Supabase, EU region, Paris) and nobody can read it from within the app: only the
+      loads when you open it. Feedback is processed (the server function that validates it
+      runs pinned to the EU region in Paris) and stored in the same database as the rest of
+      your data (Supabase, EU region, Paris), and nobody can read it from within the app: only the
       project owner reviews it, to improve the platform. For a while after you send one
       (an hour at most), your browser's local storage remembers that you just did, so the app doesn't
       offer you another right away. If you want us to delete feedback you sent, write to the

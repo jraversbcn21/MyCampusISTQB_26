@@ -1647,8 +1647,8 @@ Supabase. Gate: familia **N31** en `verify-runtime.js`.
 - **Carga diferida y acotada:** `Auth._loadCaptcha()` inyecta
   `challenges.cloudflare.com/turnstile/v0/api.js?render=explicit` desde `_showAuthScreen()`. Solo
   lo descarga quien ve la pantalla de acceso; un usuario con sesión nunca toca Cloudflare.
-  **No está en `index.html`**, así que no entra en la cadena de `defer` (N30 P1 sigue con 13
-  scripts). No tiene SRI posible porque el script es dinámico; es una excepción documentada en el
+  **No está en `index.html`**, así que no entra en la cadena de `defer` (N30 P1 sigue con 14
+  scripts desde el feedback del 2026-12-05). No tiene SRI posible porque el script es dinámico; es una excepción documentada en el
   plan B2.
 - **Widget:** render explícito en `#authCaptcha`, dentro del `<form>` y antes del submit. Usa el
   tema `dark`, porque la landing es dark-only, y el idioma `i18n.lang`.
@@ -1735,7 +1735,7 @@ Gate: familia **N33** en `verify-runtime.js` + pasada con reloj fijado en `valid
 - **Interruptor único: la clase `xmas` en `#auth-screen`.** `Auth._isXmasSeason(date)` (pura) y
   `Auth._applySeason()` en `js/auth.js`, llamada desde `_showAuthScreen()` **y desde
   `_showLoadFailure()`** (la ruta de CDN caído no pasa por `_showAuthScreen` y la landing sigue
-  visible). Va en `auth.js` y no en un módulo nuevo para no tocar la cadena de 13 `defer` (N30 P1).
+  visible). Va en `auth.js` y no en un módulo nuevo para no tocar la cadena de 13 `defer` (14 desde 2026-12-05) (N30 P1).
 - **Todo el adorno vive en el HTML/CSS, oculto por defecto** (`.lp-snow, .lp-xmas-hat,
   .lp-xmas-note { display: none }`) y visible solo bajo `#auth-screen.xmas`: fuera de fechas o sin
   JS no se ve nada. CSS en la sección de la landing (tras `.lp-lede`), nunca en el tail.
@@ -1784,7 +1784,7 @@ desplegado). Actualizar esta línea tras la puesta en marcha.
 **Arquitectura:**
 
 ```
-#fbFab → #feedback-modal (js/feedback.js) → POST {SUPABASE_URL}/functions/v1/submit-feedback
+#fbFab → #feedback-modal (js/feedback.js) → POST {SUPABASE_URL}/functions/v1/submit-feedback?forceFunctionRegion=eu-west-3
    → Edge Function (supabase/functions/submit-feedback/index.ts + logic.mjs, service role)
    → public.feedback (RLS activado y SIN políticas)
 ```
@@ -1798,11 +1798,16 @@ desplegado). Actualizar esta línea tras la puesta en marcha.
   **única** que escribe. **Nunca añadir una política de `insert`** (ni de `select`): cualquier
   cliente podría escribir directamente con la anon key y saltarse captcha, trampas y límites. La
   verificación es la misma que en `user_progress`/`leaderboard`: `select * from pg_policies where
-  tablename = 'feedback';` → **0 filas**.
+  tablename = 'feedback';` → **0 filas**. **Defensa en profundidad:** el SQL hace además
+  `revoke all on public.feedback from anon, authenticated;`, así que una política añadida por
+  error tampoco daría acceso (una política filtra filas, no concede privilegios). Verificación:
+  `information_schema.role_table_grants` para `feedback` → **ninguna fila de `anon` ni de
+  `authenticated`** (la consulta va al final del fichero SQL).
 - **Capas antibot de la función, en este orden** (lógica pura en `logic.mjs`, constantes
   exportadas):
-  1. **Tamaño + validación estricta** → 400. Cuerpo ≤4096 bytes (leído con tope, sin cargarlo
-     entero). `rating` entero 1-5, `kind` de la lista, `comment` opcional ≤1000 tras `trim`
+  1. **Tamaño + validación estricta** → 400. Cuerpo ≤8192 bytes (`MAX_BODY_BYTES`, leído con
+     tope, sin cargarlo entero; subió de 4 KB en el review final porque 1000 caracteres UTF-8 +
+     un token de 2048 podían rozar los 4 KB; el contenido lo acotan los validadores de campo). `rating` entero 1-5, `kind` de la lista, `comment` opcional ≤1000 tras `trim`
      (vacío → `null`), `lang` `es|en`, `page` `^[a-z-]{1,30}$`, `captchaToken` 1-2048 chars, `hp`
      string, `elapsedMs` número ≥0. Los campos desconocidos se ignoran (solo se copian los
      conocidos).
@@ -1824,10 +1829,25 @@ desplegado). Actualizar esta línea tras la puesta en marcha.
   el propio cliente:** un bot podía rotar IPs falsas y esquivar el límite por IP.
   `cf-connecting-ip` lo pone Cloudflare, que va delante de Supabase, y no es falsificable. No
   "simplificar" volviendo a XFF. Se guarda solo `sha256(ip + IP_HASH_SALT)` en hex.
+  **Contrapartida aceptada de los límites por IP:** detrás de un CGNAT o una IP compartida
+  (operadoras móviles, redes de empresa o universidad) muchas personas comparten IP, y el tope
+  1/10 min y 10/24 h es para todas ellas juntas. Se asume: el feedback es voluntario y el 429 se
+  explica en la ventana.
 - **`user_id` solo del token de sesión, nunca del cuerpo.** La función hace `auth.getUser(bearer)`
   si el bearer no es la anon key; con la anon key el envío es anónimo. El cliente nunca manda
   `user_id`, y si lo mandara se ignoraría (validación de la capa 1). `verify_jwt` queda activado
-  (por defecto): la anon key y el token de sesión son JWT.
+  (por defecto): la anon key y el token de sesión son JWT. **Depende de la anon key JWT
+  heredada:** si el proyecto pasa a las claves nuevas `sb_publishable_…` (no son JWT), la
+  pasarela rechazaría los envíos anónimos y habría que desplegar con `--no-verify-jwt` (la
+  función ya distingue anon/sesión por su cuenta).
+- **Región fijada en París (`eu-west-3`).** El cliente llama a
+  `…/functions/v1/submit-feedback?forceFunctionRegion=eu-west-3` (constante `FEEDBACK_FN_REGION`
+  en `js/feedback.js`; https://supabase.com/docs/guides/functions/regional-invocation). Por
+  defecto Supabase ejecuta la función en la región más cercana al usuario, y `privacy.html`
+  promete que el feedback se **procesa** en la UE. Parámetro de consulta y no la cabecera
+  `x-region`, para no tocar CORS. Contrapartida aceptada: sin conmutación a otra región si París
+  cae (el envío da `fb_error`). No hay comprobación *fail-closed* de región en `index.ts`, a
+  propósito. Gate: `N34 región`.
 - **Secretos, solo en Supabase** (Edge Functions → Secrets, nunca en el repo): `TURNSTILE_SECRET`
   (la misma secret key del widget que ya usa Auth) e `IP_HASH_SALT` (aleatorio). Opcionales:
   `ALLOWED_ORIGINS` (por defecto `https://mycampusistqb.vercel.app,http://localhost:8000`) y
@@ -1843,8 +1863,23 @@ desplegado). Actualizar esta línea tras la puesta en marcha.
   `aria-hidden`, fuera de pantalla). Turnstile propio en `#fbCaptcha` (`action: 'feedback'`, tema
   `dark` en la landing o el `data-theme` del `<body>` en la app, `compact` si el formulario mide
   <300px), cargado **solo al abrir la ventana**; si la tarjeta de acceso ya inyectó el script de
-  Cloudflare, lo reutiliza: **nunca se inyecta dos veces**. Token de un solo uso: se resetea tras
+  Cloudflare, lo reutiliza: **nunca se inyecta dos veces**. Desde el review final vale también al
+  revés: `Auth._loadCaptcha` reutiliza la etiqueta que ya inyectó Feedback (espera a su `load`).
+  Un fallo de carga retira la etiqueta en los dos cargadores, así que el estado `failed` de
+  Feedback se recupera en la siguiente apertura (sin etiqueta → reintenta; con
+  `window.turnstile` → pinta). `Auth._captchaState === 'failed'` solo bloquea a Feedback si la
+  etiqueta fallida sigue ahí y no hay `window.turnstile`. Si al abrir cambió el tema (login/
+  logout, tema claro) o `i18n.lang` respecto al pintado, `turnstile.remove()` + re-pintado; si
+  no, `reset`. Token de un solo uso: se resetea tras
   cada envío, salga como salga. El CSP no cambió (Supabase y Turnstile ya estaban permitidos).
+- **Espera de 3 s en el cliente.** El servidor descarta en silencio (200 falso) los envíos con
+  `elapsedMs < 3000`. Una persona rápida (estrella + captcha resuelto al instante) perdería su
+  feedback sin saberlo, así que `submit()` espera lo que falte (+100 ms) en estado «enviando»
+  antes del `fetch`, con `setTimeout` (`_sleep`; `_now` y `_sleep` son inyectables para el
+  arnés). El `elapsedMs` real enviado es ≥3000. Gate: `N34 humano rápido`.
+- **Escape no cierra la ventana con el foco dentro del iframe de Turnstile.** Las teclas
+  pulsadas dentro de un iframe de otro origen no llegan al `keydown` de la ventana. Límite de la
+  plataforma, aceptado: basta con un Tab fuera del widget, o el botón Cancelar.
 - **El resultado se muestra DENTRO de la ventana, nunca con toasts.** `#toastContainer` vive
   dentro de `#app-container`, que está en `display:none` en la landing: un toast ahí no lo vería
   nadie. Por eso existen el estado `#fbDone` («¡Gracias!» / «espera N min») y el mensaje inline
@@ -1864,13 +1899,17 @@ desplegado). Actualizar esta línea tras la puesta en marcha.
 - **Enfriamiento local: clave `mycampus_feedback_until`** (ms epoch, con try/catch). Es **solo
   experiencia de usuario** (botón con `aria-disabled="true"` + clase `fb-cooling`, atenuado; nunca
   `disabled` real, para que el clic siga llegando y explique la espera). Se borra con limpiar el
-  navegador: **el límite real es el del servidor.** No mover límites al cliente.
+  navegador: **el límite real es el del servidor.** No mover límites al cliente. **Tope de 1 h
+  (`MAX_COOLDOWN_MS`)**, el máximo que pide el servidor: un valor guardado más lejano (manipulado)
+  se **recorta** a ahora + 1 h y se reescribe (recortar solo al leer haría que nunca caducara), y
+  ningún `setTimeout` de reactivación pasa de 2^31-1 ms (`_cooldownDelay`). Gate: `N34 tope`.
 - **Posiciones (CSS):** apilado abajo-derecha en la app: café `24px` (44 de alto; círculo de 48 en
   ≤768) → feedback `80px` (24 + 44 + 12 de aire; `84px` en ≤768 = 24 + 48 + 12) → toasts. Por eso
   `.toast-container` subió de 80px a **136px** (**144px** en ≤768) y el colchón de
   `.lesson-actions` en ≤768 de 72px a **132px** (84 + 48), para que ni los toasts ni los botones de
   la lección queden bajo los dos círculos. En la landing (`body.auth-visible .fb-fab`) baja a
-  `24px`. Oculto en examen (`body.exam-active .fb-fab`). Fondo `--primary-dark` + blanco (5.83:1,
+  `24px`. Oculto en examen (`body.exam-active .fb-fab`) y, en ≤768, con el drawer abierto
+  (`body.drawer-open .fb-fab`, la clase de `App._setDrawerOpen`, dentro del bloque ≤768). Fondo `--primary-dark` + blanco (5.83:1,
   mismo par que `.bmc-fab`). Toda nueva pieza fija abajo-derecha debe re-sumar esta pila.
 - **Sección CSS `/* ===== FEEDBACK (2026-12-05) ===== */`** va **justo después del bloque móvil de
   `.bmc-fab`** y antes de reduced-motion → `:focus-visible`, que siguen siendo el tail. El override
@@ -1883,7 +1922,12 @@ desplegado). Actualizar esta línea tras la puesta en marcha.
   1. Jorge: ejecutar el SQL y comprobar `pg_policies` → 0 filas; crear los secretos
      `TURNSTILE_SECRET` e `IP_HASH_SALT`.
   2. Desplegar la función y probarla con `curl`: sin captcha → 403; `POST /rest/v1/feedback` con
-     la anon key → rechazado (RLS); trampa → 200 sin fila nueva.
+     la anon key → rechazado (RLS); trampa → 200 sin fila nueva. Llamar con
+     `?forceFunctionRegion=eu-west-3` y **confirmar la cabecera de respuesta
+     `x-sb-edge-region: eu-west-3`** (si no, el feedback no se procesa en París).
+     **Comprobar que `cf-connecting-ip` llega a la función:** dos envíos válidos (captcha real)
+     en menos de 10 min con distinto `X-Forwarded-For` falsificado → el segundo **debe** dar 429.
+     Si da 200, la IP sale de XFF (falsificable) y el límite por IP no sirve.
   3. Desplegar el cliente (Vercel), `verify-prod.sh`, y un envío real en la landing y otro con
      sesión.
 

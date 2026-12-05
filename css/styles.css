@@ -3111,6 +3111,9 @@ body.exam-active .fb-fab { display: none; }
     bottom: calc(84px + env(safe-area-inset-bottom, 0px));
   }
   .fb-fab span { display: none; }
+  /* Con el drawer abierto (App._setDrawerOpen pone body.drawer-open) el
+     botón flotaría sobre el scrim y el menú: se oculta hasta cerrarlo. */
+  body.drawer-open .fb-fab { display: none; }
   .toast-container { bottom: calc(144px + env(safe-area-inset-bottom, 0px)); }
 }
 

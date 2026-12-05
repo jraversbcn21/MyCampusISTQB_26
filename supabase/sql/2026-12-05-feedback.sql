@@ -23,6 +23,20 @@ alter table public.feedback enable row level security;   -- y SIN políticas: de
 create index feedback_ip_recent   on public.feedback (ip_hash, created_at desc);
 create index feedback_user_recent on public.feedback (user_id, created_at desc);
 
+-- Defensa en profundidad (review final 2026-12-05): sin privilegios de tabla
+-- para anon ni authenticated. RLS sin políticas ya lo deniega todo, pero si
+-- algún día se añadiera una política por error, seguiría sin dar acceso: una
+-- política solo filtra filas, no concede el privilegio que aquí se retira. La
+-- service role (la de la Edge Function) no se ve afectada.
+revoke all on public.feedback from anon, authenticated;
+
 -- Verificación (mismo procedimiento que user_progress/leaderboard): debe
 -- devolver 0 filas. Si devuelve alguna, la tabla queda expuesta vía REST.
 select * from pg_policies where tablename = 'feedback';
+
+-- Verificación de privilegios: NO debe aparecer ninguna fila de anon ni de
+-- authenticated (sí pueden salir postgres/service_role).
+select grantee, privilege_type
+from information_schema.role_table_grants
+where table_schema = 'public' and table_name = 'feedback'
+order by grantee, privilege_type;
