@@ -1304,7 +1304,14 @@ Supabase. Gate: familia **N31** en `verify-runtime.js`.
     found"; con un token falso, "invalid-input-response". Es decir, el captcha corta antes de
     mirar la contraseña.
   - En Chromium automatizado Cloudflare pide la casilla "Verifique que es un ser humano"; es lo
-    esperado con un bot.
+    esperado con un bot. **Y la rechaza aunque la marque una persona** en un Chrome lanzado por
+    Playwright (comprobado 2026-12-05). No intentar evadirlo. Para un smoke test con sesión
+    contra producción, el humano entra en su Chrome normal con una cuenta **de prueba** y copia
+    `localStorage.getItem('sb-lksgfimyijkrvqxainuj-auth-token')`. Ese valor se inyecta con
+    `ctx.addInitScript` antes de cargar. Al acabar se borra la copia y se cierra sesión en ese
+    Chrome, lo que revoca el refresh token.
+    Así se verificó el backup (export, reimport, JSON ajeno, cancelar y restauración que llega a
+    la nube).
   - Las violaciones de CSP que salen en consola con el widget son de la CSP **interna del iframe
     de Cloudflare** (hosts `*.challenges.cloudflare.com`, sonda `data:`). No son de la nuestra:
     no "arreglarlas" tocando `vercel.json`.
