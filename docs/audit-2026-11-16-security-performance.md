@@ -42,7 +42,11 @@ Detalles de los arreglos y restricciones de edición: sección "Auditoría de se
   - ❌ **Contraseñas filtradas:** no disponible, es solo del plan Pro y el proyecto está en el
     gratuito. Alternativa gratuita pendiente de decidir: longitud mínima y tipos de caracteres
     en Supabase → Auth → Email.
-- **V2. Sin tope de tamaño visible para `user_progress.data`.** Cualquier cuenta puede hacer
+- **V2. Sin tope de tamaño visible para `user_progress.data`.** ✅ **Resuelto el 2026-12-05**:
+  medido max 7.319 bytes / media 1.238, y aplicado
+  `check (octet_length(data::text) < 262144)` como `user_progress_data_size`. Se usó
+  `octet_length(data::text)` y no el `pg_column_size` propuesto abajo, porque este mide el tamaño
+  comprimido y un blob enorme pero repetitivo se colaría. Texto original: Cualquier cuenta puede hacer
   `upsert` vía REST con un blob arbitrario (RLS limita *a quién* se escribe, no *cuánto*). En el
   SQL editor:
   ```sql

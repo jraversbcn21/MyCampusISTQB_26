@@ -510,6 +510,12 @@ Turnstile scope change, update those paragraphs in the same commit.**
 
 - Credentials in `js/config.js` (anon key + `SENTRY_DSN` — both public by design, safe to commit).
 - Single table `user_progress`: `user_id` (UUID), `data` (JSONB), `updated_at` (timestamptz).
+- **Size cap on `user_progress.data` (2026-12-05, audit V2):** constraint `user_progress_data_size`
+  = `check (octet_length(data::text) < 262144)` (256 KB). RLS limits *who* writes, not *how much*.
+  Measured before applying: max 7,319 bytes, avg 1,238. It counts the **text** length on purpose,
+  not `pg_column_size` (that is the compressed size: a huge but repetitive blob would slip under
+  it). If `App.state` ever grows a lot (new unbounded arrays), re-measure before it hits the cap:
+  a write over it fails and `Sync` only keeps the local copy.
 - **RLS enabled and verified (2026-07-02)** directly in the dashboard via the actual policy SQL (not
   just the "RLS enabled" toggle): `SELECT`/`INSERT`/`UPDATE` policies all scope on
   `auth.uid() = user_id`; **no `DELETE` policy** (default-deny — matches the app, which never
@@ -1243,8 +1249,8 @@ Gate: familia **N30** en `verify-runtime.js` (prueba negativa hecha: los checks 
 - **V1:** ✅ captcha **activo en producción** desde el 2026-11-16 (ver "Captcha Cloudflare
   Turnstile" abajo). La protección de contraseñas filtradas **no está disponible**: Supabase la
   reserva al plan Pro y el proyecto está en el gratuito. Queda inactiva.
-- **V2:** comprobar si `user_progress.data` tiene tope de tamaño. Si no lo tiene, cualquier cuenta
-  puede escribir blobs grandes vía REST. SQL propuesto en el informe.
+- **V2:** ✅ resuelto el 2026-12-05. `user_progress` tiene el `CHECK` `user_progress_data_size`
+  (`octet_length(data::text) < 262144`, 256 KB). Ver Backend (Supabase).
 - **V5:** ✅ resuelto. GitHub purgó los blobs de los PDFs (ver Repository).
 
 ## Captcha Cloudflare Turnstile + contraseñas filtradas (2026-11-16)
