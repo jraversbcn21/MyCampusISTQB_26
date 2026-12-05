@@ -1787,8 +1787,17 @@ y en la app. Spec: `docs/superpowers/specs/2026-12-05-feedback-button-design.md`
   vacío → 400; honeypot → 200 falso; sin JWT → 401 del gateway; `SELECT`/`INSERT` directos a
   `/rest/v1/feedback` con la anon key → `42501 permission denied`.
 - Después se desplegó el cliente.
-- Pendiente manual de Jorge: un envío real desde la landing y otro con sesión, y la prueba de
-  `cf-connecting-ip` (dos envíos válidos con `X-Forwarded-For` distintos → el segundo, 429).
+- **Smoke humano OK (2026-12-05):** envío desde la landing (escritorio) → fila con `user_id` NULL;
+  envío con sesión (web móvil, otra cuenta, misma conexión) → fila con su `user_id`. Las dos filas
+  tienen `ip_hash` distinto aunque compartían la conexión: esperado (IPv6 por dispositivo y/o el
+  escritorio saliendo por la VPN/proxy corporativo), no un fallo del límite. Para comparar hashes
+  sin mostrarlos: `select count(*), count(distinct ip_hash) from public.feedback;`.
+- **Aún pendiente:** la prueba de `cf-connecting-ip` (dos envíos válidos en <10 min desde el
+  mismo equipo con `X-Forwarded-For` distintos → el segundo debe dar 429). El aviso amarillo de
+  Cloudflare «Siteverify isn't being called» seguía tras los dos envíos (estadística con retraso;
+  la función SÍ llama a siteverify: sin eso no habría filas). No usar «Fix with Spin»: es un
+  prompt para integrar Turnstile desde cero.
+- En el Table Editor de Supabase hay un botón «Add RLS policy»: **nunca** en esta tabla.
 - **Claves heredadas:** el panel marca `SUPABASE_ANON_KEY`/`SUPABASE_SERVICE_ROLE_KEY` como
   *deprecated* (Supabase migra a claves publishable/secret). Hoy funcionan; el día que se migre
   hay que adaptar a la vez esta función (`index.ts` lee esas dos variables y depende de
