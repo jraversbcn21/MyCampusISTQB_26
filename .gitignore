@@ -1,4 +1,5 @@
-.claude/
+.claude/*
+!.claude/rules/
 ISTQB 2026/
 .vercel
 .env*

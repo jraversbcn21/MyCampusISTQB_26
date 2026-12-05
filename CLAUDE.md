@@ -6,6 +6,13 @@ folded into this file on 2026-07-22). Detailed specs/plans/audits still live und
 (`docs/superpowers/specs/`, `docs/superpowers/plans/`, `docs/audit-*.md`,
 `docs/content-audit-report.md`) and are pointed to from the relevant sections below.
 
+**Size limit (2026-12-05):** Claude Code warns above 150k chars. The longest feature write-ups were
+moved **verbatim** to path-scoped rules in `.claude/rules/` (`content-fidelity.md`, `landing.md`,
+`ranking.md`, `feedback.md`), which Claude Code loads automatically when working on the files in
+their `paths:` frontmatter; each keeps a short stub with its always-on rules here. New long feature
+write-ups go to a new `.claude/rules/<topic>.md` with a stub here, not inline. `.claude/rules/` is
+versioned (`.gitignore` un-ignores it) and excluded from Vercel by `.vercelignore`.
+
 ## Project Overview
 
 MyCampus ISTQB is a browser-based study platform for the ISTQB Certified Tester Foundation
@@ -240,7 +247,7 @@ inconsistent (note `i18n` is lowercase, not `I18n`).
 | `i18n` | `js/i18n.js` | Spanish/English translations; all UI strings go through this |
 | `AvatarSelector` | `js/avatar.js` | Tester-personality avatar picker |
 | `Onboarding` | `js/onboarding.js` | First-run guided tour |
-| `Feedback` | `js/feedback.js` | Floating feedback button + modal (landing and app), posts to the `submit-feedback` Edge Function. Started by `Auth.init()` (see the feedback section at the end) |
+| `Feedback` | `js/feedback.js` | Floating feedback button + modal (landing and app), posts to the `submit-feedback` Edge Function. Started by `Auth.init()` (see the feedback section / `.claude/rules/feedback.md`) |
 | *(data)* | `js/content.js` | Curriculum chapters, lessons, glossary |
 | *(data)* | `js/questions.js` | Exam question bank (120 questions) |
 
@@ -720,7 +727,7 @@ mechanism for UI changes. Six exceptions, all Node-only dev scripts never served
   validation, traps, rate-limit decision, Turnstile result check, CORS) by importing it from Node
   with `import()` + `pathToFileURL`. No network, no database, no Deno. It does **not** cover
   `index.ts` (Deno, needs the real Supabase/Cloudflare) — that is verified with `curl` after deploy
-  (see the feedback section at the end). Wired into the pre-commit hook (when anything under
+  (see the feedback section / `.claude/rules/feedback.md`). Wired into the pre-commit hook (when anything under
   `supabase/functions/` or the script itself is staged) and into CI.
 
 ```bash
@@ -761,147 +768,20 @@ material, must never be committed/pushed to the public repo, and must stay in `.
 exists only on this local checkout; a fresh clone won't have it. A future content-audit session must
 source its own copies first.
 
-## ISTQB Content Fidelity Effort — complete (all 3 phases merged)
+## ISTQB Content Fidelity Effort — complete (detail in `.claude/rules/content-fidelity.md`)
 
-The question bank, lessons, and glossary were brought into closer alignment with the official
-**ISTQB CTFL v4.0 syllabus**, in three phases, all merged to `master`. Full spec:
-`docs/superpowers/specs/2026-07-01-content-and-question-bank-expansion-design.md`. Per-phase plans
-under `docs/superpowers/plans/`; audit trail with per-lesson verdicts in
-`docs/content-audit-report.md`. Built via subagent-driven-development.
-
-| Phase | Status | Summary |
-|-------|--------|---------|
-| 1. Question bank (50 → 120) | ✅ Done | 120 questions matching official exam-weight distribution (24/18/12/36/24/6). Every added question has `lo`/`k`/`source`. |
-| 2. Lesson content audit | ✅ Done | All 22 lessons audited; every topic has `lo`/`source`; every lesson has a `.lesson-source` footer. Real errors found and fixed (below). |
-| 3. Glossary expansion (48 → 107) | ✅ Done | All 97/97 official v4.0 keywords covered. `FLASHCARDS` swept term-by-term for v4.0 fidelity. `GLOSSARY.term` is `{es, en}`. |
-
-**Phase 1 minor gaps — CLOSED (2026-07-14).** Both gaps (light BVA coverage in Ch.4 — the
-pre-existing BVA questions ids 15/80/38 were all 2-value on the same 1–100 domain; no dedicated
-FL-2.1.2 question) were closed by **replacing three redundant/flawed questions** (bank stays at 120,
-distribution intact, new ids > 50 so the `lo`/`k`/`source` rule covers them):
-- **id 17 → id 122** — decision tables were over-represented (6 questions) and id 17 carried the same
-  unqualified "2^n rules" imprecision Phase 3 fixed; id 122 is 3-value BVA applied on a fresh 10–50
-  domain. **FL-4.2.2/K3, source "Syllabus v4.0 §4.2.2".**
-- **id 31 → id 123** — id 31 was a near-duplicate of id 20; id 123 is the syllabus's own "x ≤ 10
-  miscoded as x = 10" defect-detection example. **FL-4.2.2/K3, source "Syllabus v4.0 §4.2.2".**
-- **id 43 → id 121** — id 43 was a literal duplicate of id 11 (same stem/answer); id 121 covers the
-  four good testing practices of §2.1.2 (its three distractors are direct negations of the other
-  three official practices). **FL-2.1.2/K1, source "Syllabus v4.0 §2.1.2".**
-
-Result: BVA now has 5 questions; state transition keeps 4. Design:
-`docs/superpowers/specs/2026-07-14-question-bank-gap-closure-design.md`. No content work currently
-pending.
-
-**User-reported gap, CLOSED (2026-08-10).** A Reddit commenter reported that lesson 2.3's
-non-functional testing section was missing portability and safety. Verified true against the
-official syllabus v4.0.1 §2.2.2 (p. 29), which lists **eight** ISO/IEC 25010 non-functional quality
-characteristics; the lesson's table had only 6. Fixed: both rows added (ES/EN, reordered to the
-syllabus order) plus the v4.0.1 aliases (usability = "interaction capability", portability =
-"flexibility"; the v4.0.1 release notes, p. 72, document the ISO 25010:2023 rename and the new
-"safety" characteristic); the glossary "Prueba no funcional" definition and the functional-vs-non-
-functional flashcard now enumerate all 8 instead of a partial 4. **Safety translates to "seguridad
-funcional" in official ES material** (Sample Exam A ES, question A23): don't retranslate it as
-plain "seguridad" (that's *security*). Same commit also fixed the citation drift the check
-uncovered: topic/lesson 2.3 cited "§2.3" and 2.4 cited "§2.4" following the app's own topic
-numbering, but in the real syllabus test types are **§2.2.2-2.2.3** and maintenance testing is
-**§2.3** (§2.4 doesn't exist). `questions.js` and the glossary already used the real numbering;
-only `CHAPTERS` sources and the four lesson footers were wrong. A full-repo sweep on 2026-08-10
-checked every `§` citation (22 topic sources, 22×2 lesson footers, 107 glossary sources, 74
-question sources) against the 92 real sections of the v4.0.1 PDF: chapter 2 was the only drift
-(the app's topic numbering coincides 1:1 with the syllabus everywhere else). The sweep is now a
-**permanent gate**: `scripts/lib/validate-utils.js` hardcodes `SYLLABUS_SECTIONS` (chapters,
-sections, and per-section LO counts from the official PDF) and `checkSyllabusRefs()`, wired into
-both validators — every `§x.y.z` in a `source`/lesson footer must exist in the syllabus, and every
-`lo`/`FL-x.y.z` code must be a real learning objective. Sources without `§` (the two glossary
-entries citing the reference book) are deliberately skipped, and cross-chapter citations are
-allowed (legitimate case: the glossary cites smoke tests at §5.1.3, the syllabus's only mention).
-Negative-tested: re-introducing the old `§2.4` citation or a bogus `FL-2.9.9` fails the validators.
-Follow-up in the
-question bank (same day, same replace-don't-add discipline as 2026-07-14): **id 11 replaced by
-id 124**. Legacy id 11 ("which of these is a non-functional test type?", no `lo`/`k`/`source`)
-covered the same ground superficially; id 124 tests the ISO 25010 classification itself, with
-portability and safety among the options and the three FUNCTIONAL characteristics of §2.2.2 as the
-basis for the correct answer ("functional correctness" is NOT non-functional). **FL-2.2.2/K1,
-source "Syllabus v4.0 §2.2.2".** Bank stays at 120, distribution intact; the other FL-2.2.2
-question (id 72, white-box) is untouched.
-
-**Second user-reported gap, CLOSED (2026-08-12).** A user reported 6 issues in chapter 3
-(static testing). Verified against the official EN syllabus v4.0.1 (§3.1.2/§3.2, pp. 33-37) and
-the official ES v4.0 translation: 4 were real gaps/errors, 1 a correct fidelity improvement, 1 a
-pedagogical extra. Fixed in lessons 3.1/3.2 only (`LESSONS` in `js/content.js`; `CHAPTERS`,
-questions, glossary and flashcards were verified correct and untouched): (a) the review process
-now lists the official **5 activities** of §3.2.2 (it taught 6, with "Seguimiento/Follow-up" as
-its own step; follow-up belongs INSIDE "Communication and analysis") — this also removed a
-contradiction with question id 78, whose explanation already enumerated the 5 correctly; (b) the
-review-types table gained a key-characteristics column (the "Led by" column was folded into it, so the table stays at 4 columns) and lost two errors of its own: "Certified
-moderator" (does not exist in v4.0) and the informal review's objective now reads "detecting
-anomalies" (not "find defects quickly"); (c) 9th review success factor added ("Facilitar las
-reuniones"/"Facilitating meetings", §3.2.5); (d) inspection now states the author cannot act as
-review leader or scribe (§3.2.4); (e) lesson 3.1 gained the two §3.1.2 benefits (requirements
-match real needs; shared understanding); (f) exam tip extended with the formality order, framed
-as a study aid (the syllabus only asserts the extremes). **Known EN/ES translation defect in
-§3.2.4, decision: follow the ENGLISH.** The official ES translation says the author cannot act as
-"revisor" (reviewer) where the EN original says "review leader" — not the same role. Same
-precedent as safety = "seguridad funcional": the exam is built from the EN LOs, so both languages
-say "líder de la revisión ni escriba" / "review leader or scribe". Spec:
-`docs/superpowers/specs/2026-08-12-chapter3-review-fidelity-fix-design.md`.
-
-**Third user-reported gap, CLOSED (2026-08-15).** A Reddit commenter listed 27 points on chapter 4
-(test techniques). Each was checked against the official EN syllabus v4.0.1 (§4.1-4.5, pp. 38-46)
-**and** against the 36 chapter-4 questions: 18 were real gaps, 7 partial, 2 already covered. Fixed
-in lessons **4.2-4.5 only** (ES+EN) plus one flashcard (below); `CHAPTERS`, questions and glossary
-were verified correct and untouched. Spec:
-`docs/superpowers/specs/2026-08-15-chapter4-techniques-fidelity-fix-design.md`.
-
-- **§4.2.1 anomaly — read this before "correcting" the EP exam tip.** The v4.0.1 **release notes**
-  (p. 73) state: *"in 4.2.1 added that invalid equivalence partitions should be tested in isolation
-  to avoid defect masking"*. A full-text search of the 78 pages confirms **that sentence is NOT in
-  the body of §4.2.1** — ISTQB announced the change and never applied it (the concept is only
-  defined in §4.2.4, for invalid *transitions*). The lesson therefore carries the tip attributed to
-  the **release notes**, not to §4.2.1. **Do not delete it as "unsourced"** and do not re-cite it as
-  a plain §4.2.1 claim. Note the citation gate (`checkSyllabusRefs()`) only scans `topic.source`,
-  the `.lesson-source` footer and `GLOSSARY.source` — never the lesson body — so inline citations
-  are on the honor system.
-- **The source comment contained an error; it was not copied.** It claimed *"X means that the
-  actions should not occur"*. §4.2.3 says the opposite: **"X" = the action SHOULD occur, blank =
-  should NOT**. The lesson implements the official version.
-- **Real error fixed in EN:** lesson 4.4 said **"Defect attacks"**; the official §4.4.1 term is
-  **"fault attacks"** — which question id 97 already spelled correctly in EN, so the app was
-  contradicting itself. ES uses **"ataques de defecto (fault attacks)"**, taken from that same
-  question rather than coined.
-- **The 2^n imprecision came back, in flashcard id 18** (found by the final whole-branch review,
-  not by the comment). Phase 3 had qualified it to "in a FULL decision table" — enough at the time,
-  **not enough once this fix introduced extended-entry tables**, where a full table has the product
-  of each condition's value count, not 2^n. It contradicted both the new lesson and **question id
-  89**, which examines exactly that 3x2 = 6 case. Now qualified as limited-entry vs extended-entry.
-  Lesson: qualifying 2^n by "full" alone is insufficient — the axis that matters is
-  limited-entry vs extended-entry.
-- **Four teach/test mismatches closed** — the lesson did not teach vocabulary our own simulator
-  examines: N/A "infeasible" and extended-entry tables (questions id 88 / id 89), the state table
-  showing invalid transitions as empty cells (id 93), and ordered/discrete partition properties
-  (id 85, and without them "BVA only works on ordered partitions" has nothing to attach to).
-- **Translation decisions, all sourced, none coined:** decision-table notation in ES is
-  **V / F / – / N/A / X / blank**, which is what the **official ES Sample Exam A (question #22)**
-  uses; "elemento de cobertura", "subsume", "condición de guarda", "enmascaramiento de defectos"
-  and "entrada limitada/ampliada" all reuse wording already present in the glossary or the bank.
-- **Em-dashes:** the new content initially reintroduced them; they were stripped in the same wave,
-  per the convention commit `15c5c61` (em-dashes are removed from *content*, replaced by commas or
-  parentheses). The `«–»` of the decision-table notation is **official notation, not punctuation** —
-  never convert it.
-- **Deliberately deferred** (documented, not forgotten): the pre-existing ES/EN structural asymmetry
-  in lessons 4.4 and 4.5 (EN has fewer `example-box`/`<li>` than ES) deserves its own spec; and the
-  global terminology unification between lesson headings and the glossary ("Análisis de Valor
-  Límite" vs "Análisis del valor frontera") — this fix aligned "Predicción de Errores" **inside
-  lesson 4.4 only**, so lesson 4.1 ES still says "Adivinanza de Errores".
-
-**Real errors found and fixed during Phase 2** (precedent for how thorough the audit needs to be):
-Ch.2 lesson's false "4 test levels" (syllabus defines 5); Ch.3's two review roles (Gestor, Moderador)
-silently merged into one, split back out; Ch.4's non-syllabus "Prueba de Caso de Uso" (removed in
-v4.0) and an OCR-corrupted self-contradictory BVA example; Ch.6's non-official tool taxonomy plus two
-non-v4.0 concepts ("false sense of security", "tool adoption considerations"). **Phase 3** fixed
-`FLASHCARDS` errors the same sweep found (ids 9, 14, 27, 28, 8, 17, 18 — e.g. "4 test levels", a
-mislabeled "formal reviews" list, non-syllabus automation benefits/risks, unqualified "2^n rules").
-Full detail: `docs/content-audit-report.md`.
+Three phases merged (bank 120 q, 22 lessons audited, glossary 107 = 97/97 v4.0 keywords) plus three
+user-reported gaps closed (2026-08-10 ISO 25010, 2026-08-12 cap. 3, 2026-08-15 cap. 4). Full history,
+per-question replacements and translation decisions live in `.claude/rules/content-fidelity.md`
+(auto-loaded when touching `js/content.js`/`js/questions.js`/validators). Rules always in force:
+- **Never invent exam content** — every item cites an official `source`; `§x.y.z` and `FL-x.y.z` are
+  gated by `SYLLABUS_SECTIONS` in `scripts/lib/validate-utils.js`.
+- **Bank stays at 120**: replace, don't add (distribution 24/18/12/36/24/6).
+- **If EN and the official ES translation diverge, follow the ENGLISH** (safety = "seguridad
+  funcional"; §3.2.4 "review leader" ≠ "revisor").
+- §4.2.1 EP tip is cited to the v4.0.1 **release notes** on purpose — don't delete or re-cite it.
+- 2^n rules only for **limited-entry** decision tables. No em-dashes in content (the `–` of the
+  decision-table notation is official, keep it).
 
 ## Reliability & Security Remediation Pass (2026-07-04)
 
@@ -1218,123 +1098,19 @@ Modal centrado al completar módulos. Spec:
   comportamentales: card una vez, no-recelebración, diploma sustituye a la card,
   migración de estado legado).
 
-## Landing pública (2026-07-25)
+## Landing pública (2026-07-25) — detail in `.claude/rules/landing.md`
 
-Rediseño de la pantalla de acceso sin sesión — de un formulario centrado a una landing
-completa (header, hero con la tarjeta de acceso, banda "por qué certificarse", roadmap del
-syllabus y CTA final). Handoff de diseño (high-fidelity, no code) en
-`design_handoff_landing_istqb/design-reference/` (`landing-desktop.png` 1195px,
-`landing-mobile.png` 390px) — local al puesto de Jorge, no versionado en el repo. Spec/plan:
-`docs/superpowers/specs/2026-07-25-landing-redesign-design.md` y
-`docs/superpowers/plans/2026-07-25-landing-redesign.md`. Implementado en 5 tasks
-(subagent-driven-development) + este Task 6 de verificación/documentación.
-
-- **Enfoque A: `#auth-screen` transformado, no una página nueva.** El div `#auth-screen`
-  existente pasa de ser un formulario centrado a la landing entera
-  (`header.lp-header` → `section.lp-hero` con `.auth-card#acceso` dentro → `section.lp-why` →
-  `section.lp-roadmap` → `section.lp-cta` → `footer.lp-footer`). La tarjeta de acceso
-  **conserva todos sus ids** (`authForm`, `authEmail`, `authPassword`, `authSubmit`,
-  `authGoogle`, `authForgot`, `authMessage`, `tabLogin`/`tabRegister`, `fieldName`) — `auth.js`
-  no tuvo que aprender ids nuevos, solo comportamiento nuevo (ver más abajo). Los tabs se
-  invirtieron en el DOM (Registrarse primero) para que el orden visual siga el handoff;
-  `auth.js` depende solo de los ids, no del orden del DOM. El logo y el switcher ES/EN que
-  antes vivían dentro de la tarjeta se movieron al header (`#authBtnES`/`#authBtnEN`, mismos
-  ids) — no se duplican.
-- **Tokens `--lp-*` scoped a `#auth-screen`, dark-only.** No van a `:root` — son fijos
-  (`--lp-bg:#0B0B12`, `--lp-surface:#15151F`, `--lp-accent:#6C4EF6`, etc.), independientes de
-  `data-theme`, para igualar el handoff sin que el tema claro los toque.
-  `scripts/validate-contrast.js` solo parsea `:root`/`[data-theme="light"]`, así que no
-  interfiere con este bloque (documentado como decisión, no como agujero de cobertura).
-- **Fluida sin media queries** (`clamp()`, `flex-wrap`, `auto-fit/minmax`) de 320 a 1920px —
-  decisión de arquitectura explícita del Task 3, no un descuido: por eso `.lp-signin-link`
-  del header sigue visible a 390px aunque el mockup móvil del handoff no lo muestre (ver
-  desviaciones más abajo). El bloque de auth se reescribió en el sitio donde ya vivía
-  (~1564–1760 de `css/styles.css`); los overrides móviles de auth de los tiers ≤768/≤480 se
-  eliminaron enteros — nada de este rediseño se añadió al tail del archivo, así que la cadena
-  `≤480 → pointer:coarse → .bmc-fab → reduced-motion → :focus-visible` sigue intacta.
-- **Fuentes Space Grotesk/Manrope, solo-landing.** El `<link>` de Google Fonts ya existente se
-  amplió con `Space+Grotesk:wght@500;700` y `Manrope:wght@400;500;600;700` (comparte
-  `display=swap` con la carga existente — no es una segunda petición). `#auth-screen` declara
-  `font-family: 'Manrope', …` como base; títulos, wordmark y números de paso (`.lp-h1`,
-  `.lp-why h3`, `.lp-roadmap-intro h2`, `.lp-step-num`, `.lp-timeline h3`) usan Space Grotesk.
-  El resto de la app (dashboard, lecciones, etc.) sigue en Inter — estas dos fuentes no se
-  aplican fuera de `#auth-screen`.
-- **Tab por defecto: Registrarse, no Iniciar sesión.** `Auth._mode` arranca en `'register'`
-  (antes `'login'`) — la landing recibe visitantes nuevos, no gente que vuelve. `authForgot`
-  mantiene su comportamiento previo (oculto en modo registro; la fila inferior de la tarjeta
-  muestra solo el link de privacidad en ese tab) — **no es un bug nuevo del rediseño**, ya
-  documentado como decisión en el spec.
-- **`navigator.language` en la primera visita.** `i18n.restore()` ahora consulta
-  `navigator.language` cuando no hay preferencia guardada en localStorage (antes caía siempre
-  a `'es'`); una preferencia guardada sigue mandando sobre el idioma del navegador, y la
-  ausencia de `navigator` (o de `navigator.language`) cae a `'es'` por defecto. Cambio de
-  comportamiento global deliberado — hoy cualquier visitante nuevo con navegador en inglés
-  arranca en EN en vez de en ES.
-- **CTAs con scroll + foco, no solo cambio de tab.** `#lpSigninLink` (header) y `#lpCtaBtn`
-  (banda final) llaman a `Auth._goToAuthCard(mode)`: cambia de tab (`_switchMode`), hace
-  `card.scrollIntoView({ block: 'center' })` sobre `#acceso` y pone el foco en `#authEmail`
-  (`{ preventScroll: true }`, para no pelear con el scroll recién hecho). Verificado con
-  Playwright real: click en `#lpSigninLink` → tab login activo + email enfocado + tarjeta en
-  viewport; click en `#lpCtaBtn` → tab registro activo + email enfocado + campo Nombre visible.
-- **Gap de `authSubmit` en `init()` arreglado.** `authSubmit` no lleva `data-i18n` (su texto
-  depende del modo login/registro, no solo del idioma), así que restaurar un idioma no-ES en
-  `Auth.init()` dejaba el botón en español hasta el primer cambio de tab. `init()` ahora
-  fija `authSubmit.textContent` explícitamente según `this._mode` justo después de
-  `i18n.restore()`.
-- **`.auth-privacy-link` reubicada, no duplicada.** La regla vieja (vivía suelta cerca del
-  tail del archivo, ~2377–2386 antes del rediseño) se borró entera; la única regla para esa
-  clase ahora vive dentro de la sección CSS de la landing (hoy ~línea 1868), junto al resto de
-  `.lp-auth-foot`/`.auth-forgot`.
-- **Desviación deliberada — inputs a 16px.** El handoff pide 14px; los `<input>` de la
-  tarjeta van a `font-size: 1rem` (16px) porque el gate `N13` y el auto-zoom de iOS lo exigen
-  (mismo criterio que el resto de la app, ver UI/UX Remediation). Apenas perceptible al ojo.
-- **Desviación deliberada — campo Nombre visible en Registrarse.** El handoff no lo muestra
-  en su mockup de alta fidelidad, pero el campo ya existía en la tarjeta original y sigue
-  siendo necesario para el registro real (`auth.js` lo usa) — se mantiene visible solo en modo
-  registro (`display:none` en login), como ya funcionaba antes del rediseño.
-- **Verificación visual (Task 6):** capturas Playwright reales a 1195px y 390px comparadas
-  sección por sección contra el handoff (header, hero, tarjeta, banda "por qué", roadmap/
-  timeline, CTA, footer) — tipografías, colores, radios y espaciados coinciden al pixel salvo
-  las dos desviaciones deliberadas de arriba. No se necesitó ningún ajuste de CSS. Un tercer
-  punto se observó y se documenta pero **no se trata como bug**: `.lp-signin-link` es visible
-  en el header a 390px (el mockup móvil del handoff no lo muestra), consecuencia directa de la
-  decisión "fluida sin media queries" del Task 3 — ocultarlo requeriría introducir un media
-  query que esa decisión de arquitectura excluye explícitamente.
-- **Oleada de fixes del review final de la rama (commit `4be8fba`)** — hallazgos que solo se
-  veían mirando el conjunto, todos aplicados y re-revisados:
-  - **Contraste AA de los tokens `--lp-*` (desviación adicional del handoff):**
-    `--lp-text-faint` subió de `#6E6E88` a **`#8B8BA6`** y `--lp-text-dim` de `#7B7B96` a
-    **`#8E8EA8`**. Motivo: al pasar los labels a `.sr-only`, el placeholder quedó como única
-    etiqueta visible de los inputs y estaba a 3.40:1; el footer a 3.97:1. Ratios nuevos
-    verificados a mano (cálculo WCAG): 5.08–6.07, todo AA. **`validate-contrast.js` NO ve los
-    tokens `--lp-*`** (solo parsea `:root`/`[data-theme="light"]`) — cualquier color nuevo en
-    la landing debe verificarse a mano; este es el agujero que dejó pasar los tres pares.
-  - **`_showAuthScreen()` hace `window.scrollTo(0, 0)`** (con typeof-guard): sin él, un
-    logout/expiración con la app scrolleada dejaba la landing a mitad de página con la
-    tarjeta fuera del viewport.
-  - **`autocomplete` del password por modo:** el markup declara `new-password` (default =
-    registro) y `_switchMode` lo alterna a `current-password` en login — antes declaraba
-    siempre `current-password` con el default nuevo en registro (gestores de contraseñas no
-    ofrecían generar una).
-  - **`html { scroll-behavior: smooth }` es global** (necesario para los CTAs de la landing):
-    para que no convirtiera en animado el salto al inicio de `advanceLesson()` en la app,
-    ese `scrollTo` usa ahora `{ top: 0, behavior: 'auto' }` explícito. Cualquier `scrollTo`
-    futuro de la app que quiera ser instantáneo debe fijar `behavior: 'auto'`.
-  - **`privacy.html` replica el fallback a `navigator.language`** en su init de idioma
-    (self-contained, sin importar i18n.js) — sin esto un visitante EN veía landing EN y
-    privacidad ES.
-  - **Semántica:** `role="list"` en `ol.lp-timeline` (el `list-style:none` pierde la
-    semántica en Safari/VoiceOver) y un `<main>` envolviendo hero/why/roadmap/cta. Hay dos
-    `<main>` en el documento (landing y app) — mutuamente excluyentes vía `display:none`, el
-    oculto queda fuera del árbol de accesibilidad; no es un bug.
-  - **`validate-responsive.js` fija `locale: 'es-ES'`** en sus contextos: `restore()` sigue
-    ahora `navigator.language` y el headless es en-US, así que sin el locale el gate nunca
-    medía el idioma con las cadenas más largas (ES).
-- Gate: familia **N24** en `verify-runtime.js` (claves i18n `lp_*` definidas, markup de la
-  tarjeta con `id="acceso"`, `restore()` respetando `navigator.language` en sus tres casos) +
-  checks de landing en `scripts/validate-responsive.js` (sin scroll horizontal a
-  320/375/414/600/1195px, targets ≥44px en signin/lang/tab/submit/cta, timeline con los 6
-  pasos renderizados).
+`#auth-screen` is the full public landing (header → hero with `.auth-card#acceso` → why → roadmap →
+CTA → footer); auth card ids unchanged. Full write-up auto-loads from `.claude/rules/landing.md` when
+touching auth/landing files. Always-on hazards:
+- `--lp-*` tokens are scoped to `#auth-screen`, dark-only, and **invisible to
+  `validate-contrast.js`** — verify any new landing color by hand (AA).
+- Landing is fluid **without media queries**; nothing of it lives in the CSS tail.
+- `html { scroll-behavior: smooth }` is global: any app `scrollTo` that must be instant sets
+  `behavior: 'auto'`.
+- Default tab is **Registrarse**; `i18n.restore()` follows `navigator.language` on first visit
+  (`privacy.html` replicates it); `validate-responsive.js` pins `locale: 'es-ES'`.
+- Gate: **N24** + landing checks in `validate-responsive.js`.
 
 ## Clamp de scroll tras rotación en móvil físico (2026-08-06)
 
@@ -1373,180 +1149,17 @@ porque re-engancha el visual viewport; el fix lo reproduce programáticamente.
   max sobre-scrolleado, no-op en rango, re-sync con drift del visual viewport, respeto del
   pinch-zoom, clamp a 0 con documento corto, no-op sin `scrollTo`).
 
-## Ranking global por XP (2026-08-06)
+## Ranking global por XP (2026-08-06) — detail in `.claude/rules/ranking.md`
 
-Nueva categoría **«Ranking»** en el nav: clasificación global por XP acumulado, opt-in
-explícito. Spec completa (decisiones, SQL, flujos, fuera-de-alcance):
-`docs/superpowers/specs/2026-08-06-ranking-design.md`.
-
-**Enfoque: tabla dedicada, `user_progress` intacto.** Se descartaron una función
-`security definer` sobre `user_progress` (riesgo innecesario sobre los datos de progreso
-reales) y un backend agregador (sobredimensionado). `leaderboard` es una **proyección**
-`{display_name, xp}` refrescada por el ciclo de sync existente — `App.state.xp` sigue
-siendo la única fuente de verdad del XP.
-
-**Modelo de datos (SQL de dashboard, tarea manual — mismo procedimiento que la
-verificación RLS de `user_progress` del 2026-07-02, aplicado y verificado por Jorge:
-listado real de `pg_policies` comprobado, no solo el toggle "RLS enabled"):**
-
-```sql
-create table public.leaderboard (
-  user_id      uuid primary key references auth.users(id) on delete cascade,
-  display_name text not null check (char_length(display_name) between 1 and 30),
-  xp           integer not null default 0 check (xp >= 0 and xp <= 500000),
-  updated_at   timestamptz not null default now()
-);
-
-alter table public.leaderboard enable row level security;
-
-create policy "leaderboard_insert_own" on public.leaderboard
-  for insert to authenticated with check (auth.uid() = user_id);
-create policy "leaderboard_update_own" on public.leaderboard
-  for update to authenticated using (auth.uid() = user_id);
-create policy "leaderboard_delete_own" on public.leaderboard
-  for delete to authenticated using (auth.uid() = user_id);
-create policy "leaderboard_select_all" on public.leaderboard
-  for select to authenticated using (true);
-
-create index leaderboard_xp_desc on public.leaderboard (xp desc);
-```
-
-- **`xp <= 500000` es una cota de cordura anti-flexing, no un máximo teórico:** el XP es
-  acumulable sin techo (reto diario, flashcards, exámenes repetibles); 500 000 solo mata
-  valores absurdos inyectados por consola (el top real hoy ronda ~3 000). El fraude fino
-  (inflarse dentro de la cota) no se puede impedir sin backend propio — el cliente escribe
-  su propio XP; riesgo asumido para un soft launch, igual que hoy puede falsearse el
-  progreso propio. **Sin anti-fraude retroactivo más allá de este `CHECK`** — decisión
-  deliberada de alcance (ver la spec, "Fuera de alcance").
-  `on delete cascade` limpia la fila sola al borrar el usuario en Supabase.
-- **Solo usuarios autenticados** (`to authenticated` en las cuatro políticas) — nunca
-  público anónimo, ni siquiera de solo lectura.
-- **Sin periodos** (no hay ranking semanal/mensual): no existe historial de XP con fechas
-  y no se introduce uno para esto — clasificación única por XP total acumulado.
-
-**Estado nuevo en `App.state`:** `rankingOptIn` (bool, default `false`) y `rankingName`
-(string, default `''`); viajan en el JSONB existente de `user_progress` → multi-dispositivo
-y conflict-resolution gratis (nada nuevo que sincronizar).
-
-**Flujos** (`js/app.js`, sección `/* ===== RANKING (2026-08-06) ===== */`):
-- **Opt-in** (`App.rankingJoin(name)`): valida 1–30 chars (toast `rk_name_invalid` si no),
-  upsert a `leaderboard` con `{user_id, display_name, xp, updated_at}`, `rankingOptIn = true`,
-  `saveState()`.
-- **Cambio de nombre** (`App.rankingRename(name)`): mismo upsert; **no toca el flag** —
-  reutiliza `_rankingUpsertSelf` sin poner `rankingOptIn = true` de nuevo (un fallo de
-  validación en un rename no debe activar accidentalmente el opt-in de alguien que ya
-  estaba dentro, ni un rename exitoso reactivar a quien ya salió).
-- **Opt-out** (`App.rankingLeave()`): `DELETE` de la fila propia, `rankingOptIn = false`,
-  **`rankingName` se conserva** en el estado por si vuelve a entrar (no se limpia).
-- **Render** (`App.renderRanking()`): `SELECT user_id, display_name, xp ORDER BY xp DESC
-  LIMIT 50` (`user_id` va en el `SELECT` para poder identificar cuál fila, si alguna, es la
-  propia) con `count: 'exact'` (total M en la misma petición); si el usuario participa y no
-  aparece en el top, una segunda consulta `head: true` cuenta filas con `xp > <mi xp>` →
-  «Tu posición: #N / M» (N = superiores + 1). Fila propia resaltada (`.rk-me` + tag
-  `rk_you`) cuando sí aparece. Degradación sin excepción: sin `supabaseClient` → mensaje
-  `rk_offline`; `SELECT` en error → `rk_error`; tabla vacía → `rk_empty`; mientras carga →
-  `rk_loading`.
-
-**Actualización del XP — enganchada al sync existente (`js/sync.js`).**
-`Sync._pushRanking(userId, state)` se llama desde `_push` **justo después de
-`this._dirty = false`** (progreso de `user_progress` ya confirmado), gated por
-`state && state.rankingOptIn`. Tiene su **propio `try/catch`** — un upsert de ranking que
-revienta nunca lanza hacia `_push` ni contamina/bloquea el push de progreso real (verificado
-en aislamiento, no solo dentro de `_push`, porque un `catch` exterior podía enmascarar uno
-interior roto — la razón de que exista el check "en aislamiento" de N27 más abajo).
-**El flush keepalive de `visibilitychange` NO replica el upsert del ranking** (decisión
-deliberada de la spec, "mantenerlo simple"): al cerrar la pestaña dentro del debounce de 4s
-solo el progreso se garantiza vía keepalive; la tabla del ranking se pone al día en el
-siguiente sync con sesión abierta — el desfase es aceptable en un ranking, no en el progreso.
-
-**XSS — el punto crítico de esta feature.** Los `display_name` que se renderizan son datos
-elegidos por *otros* usuarios y llegan a `innerHTML`. **Todo `display_name` ajeno pasa por
-`escapeHtml()` sin excepción** (incluido dentro de atributos `value="…"`, no solo texto de
-nodo) — misma disciplina que el resto del repo (avatar/activityLog/examHistory,
-2026-07-04). El XP ajeno pasa por `Number(r.xp) || 0`, nunca interpolado crudo. Gate-
-protegido con un check comportamental que renderiza un `display_name` malicioso
-(`<img onerror=…>`) y confirma que el HTML resultante lo contiene escapado.
-
-**Editing hazards que un agente debe conocer:**
-- **Guard de migración en el punto de uso, nunca en `loadState`.** `_rankingEnsureState()`
-  rellena `rankingOptIn`/`rankingName` con defaults justo antes de usarlos — la misma
-  lección que `celebratedChapters` (2026-07-25): `loadState` no fusiona defaults sobre
-  estados guardados, así que un guard ahí no cubre estados legados ni copias de nube.
-  Cualquier método de ranking nuevo debe empezar llamando a `_rankingEnsureState()`, no
-  asumir que el campo existe.
-- **`_pushRanking` vive *después* de `this._dirty = false` dentro de `_push`, nunca antes
-  y nunca en `flushNow`/el listener `visibilitychange`.** El gate `_reconciled` (2026-07-22,
-  ver Persistencia arriba) sigue viviendo solo en `saveState`/`flushNow`/`visibilitychange`
-  — `_pushRanking` no necesita su propio gate porque solo se alcanza desde dentro de `_push`,
-  que ya pasó por él.
-- **El mock de Supabase del arnés (`makeSupabaseMock` en `scripts/verify-runtime.js`) es
-  thenable, no solo query-builder.** `from(table)` registra `calls.upserts` como
-  `{table, ...row}` (aplanado, no anidado) y `calls.deletes` como `[{table}]`; la cadena
-  soporta `.order()/.limit()/.gt()/.eq()` y resuelve vía `.then(resolve)` consumiendo
-  `opts.selectQueue` en orden — retrocompatible (N1/N2/N22 intactos). Un test de ranking
-  nuevo que necesite una respuesta concreta de `SELECT` debe empujarla a `selectQueue`, no
-  asumir un resultado por defecto.
-- **`#i-podium` no está protegido por N17.** El check N17 hardcodea la lista original de 26
-  símbolos del sprite I8; un símbolo añadido después (como `#i-coffee`/N19 y ahora
-  `#i-podium`) se protege desde su propia familia — aquí, **N27**. No añadir `#i-podium` a
-  la lista de N17 pensando que así queda cubierto; ya lo está, solo que desde otro sitio.
-  Y no es `#i-trophy` — ese símbolo ya existe y lo usa el nav de Logros.
-- **El tercer caso del cascade trap de especificidad de id.** Igual que
-  `#avatar-modal .avatar-grid` (2026-07-21) y `#celebration-modal .celebration-card`
-  (2026-07-25): el tier `≤480px` vive ANTES de la sección base `RANKING` en
-  `css/styles.css` (el tier ~1536, la sección base ~2472), así que a igual especificidad
-  la regla base posterior ganaría por orden de fuente. Los overrides del tier llevan
-  **prefijo `#view-ranking`** (`#view-ranking .ranking-optin`, `#view-ranking
-  .ranking-table th/td`) precisamente para ganar por especificidad de id en vez de
-  depender del orden — una ronda de revisión encontró las reglas sin prefijo como CSS
-  muerto antes de este fix. **No "simplificar" quitando el prefijo** — reintroduce el bug.
-  Lección general (repetida ya tres veces): fusionar o mover un bloque de media query
-  cambia su posición en la cascada — comprobar qué reglas posteriores estaba ganando antes
-  de tocarlo.
-- **Resurrección del opt-out en multi-dispositivo (aceptada, inherente al "más reciente
-  gana").** Un usuario sale del ranking en el dispositivo A (`rankingLeave()` borra su fila
-  y pone `rankingOptIn = false`); si el dispositivo B tenía `rankingOptIn: true` desatualizado
-  en su copia local y luego genera progreso propio, su push (más fresco) vuelve a hacer
-  `upsert` de la fila vía `_pushRanking` — la salida queda revertida sin que nadie la pidiera
-  de nuevo. Autoconsistente (el estado sincronizado dice `rankingOptIn: true`, coherente con
-  la fila reaparecida) y aceptado para el modelo de conflictos existente (mismo criterio que
-  "más reciente gana" en `Sync.loadState`) — no es un bug a corregir, se documenta para que
-  un futuro agente no lo redescubra como tal.
-
-**Privacidad (mismo commit — regla del repo):** sección "Ranking voluntario"/"Voluntary
-ranking" en `privacy.html` ES/EN — qué se publica (nombre elegido + XP), a quién (solo
-usuarios autenticados), que el nombre es editable y que salir borra el dato de inmediato;
-fecha "última actualización" al 2026-08-06. La página estila ahora también `h3` (solo
-estilaba `h2` y los encabezados nuevos salían más grandes que su sección — jerarquía
-invertida, cazada por el review final).
-
-**Pulido post-lanzamiento (mismo día, reporte de Jorge en desktop real):**
-`.ranking-optin`/`.ranking-controls` llevan `max-width: 560px` — sin él, el panel del
-opt-in (campo + botón) se estiraba de extremo a extremo del contenido (~1400px) en
-desktop. Mismo criterio de tarjeta compacta que la `.auth-card` de la landing; en móvil
-no cambia nada (el contenedor ya es más estrecho que el tope). La tabla del top-50 queda
-deliberadamente a ancho completo. En móvil (reporte de Jorge en dispositivo real,
-2026-08-07): en `.ranking-controls` el input del nombre compartía fila con los dos
-botones y con `min-width: 0` se encogía a ~60px en vez de saltar de línea (de "Jorge
-Indi" solo se veía "Joi") — en el tier 480, `#view-ranking .ranking-controls
-#rkNameInput` pasa a `flex-basis: 100%` (fila propia) y los botones a `flex: 1` (segunda
-fila a partes iguales). Se descartó mostrar iniciales: el campo es el input editable del
-rename, no un display. Check propio en N27. Verificado en producción con los tres gates
-de CSS.
-
-**Gate: familia N27 en `scripts/verify-runtime.js`** (24 checks) — i18n (`rk_*` +
-`nav_ranking` definidas y pareadas ES/EN); estáticos (símbolo `#i-podium` en el sprite,
-nav-item e `id="view-ranking"` con `#rankingContent`, `navigate()` despachando
-`renderRanking()` + `titleMap`); comportamentales de estado (guard de migración
-`_rankingEnsureState` sobre estado legado, join valida y persiste, nombre vacío/de 31 chars
-rechazado sin tocar Supabase, leave hace `DELETE` y conserva el nombre, fetch calcula
-posición como superiores + 1); XSS (`display_name` malicioso escapado); sync (con `optIn`
-el push sube progreso y LUEGO ranking, sin `optIn` no toca `leaderboard`, un upsert de
-ranking que revienta no propaga ni bloquea el push de progreso, y `_pushRanking` en
-aislamiento nunca lanza); css/responsive (`.ranking-table` **anclada a regla real, nunca
-`includes()`** — lección N19/N21 — antes del bloque reduced-motion, targets ≥44px, fila
-propia resaltada, la vista `ranking` entra en el barrido de `validate-responsive.js`,
-overrides del tier 480 con el prefijo `#view-ranking`).
+Opt-in leaderboard: table `leaderboard {user_id, display_name, xp ≤ 500000}` (RLS, authenticated
+only), fed by `Sync._pushRanking` after `_dirty = false` inside `_push`. Full SQL, flows and hazards
+auto-load from `.claude/rules/ranking.md` when touching `js/app.js`/`js/sync.js`. Always-on rules:
+- Every foreign `display_name` goes through `escapeHtml()` (also inside attributes).
+- `_rankingEnsureState()` at the point of use, never a guard in `loadState`.
+- `_pushRanking` only inside `_push` after `_dirty = false`, own `try/catch`; never in
+  `flushNow`/`visibilitychange`.
+- 480-tier overrides keep the `#view-ranking` prefix (id-specificity cascade trap).
+- Gate: **N27**.
 
 ## Doble icono TTS en iOS Safari al girar la flashcard (2026-08-11)
 
@@ -1768,210 +1381,18 @@ Gate: familia **N33** en `verify-runtime.js` + pasada con reloj fijado en `valid
 - **Para quitarla para siempre:** borrar el bloque CSS «Navidad», `#lpSnow`/`.lp-xmas-hat`/
   `.lp-xmas-note`/`.app-xmas-hat` del HTML, `_isXmasSeason`/`_applySeason` y sus tres llamadas, la clave i18n y N33.
 
-## Botón de feedback con antibot (2026-12-05)
+## Botón de feedback con antibot (2026-12-05) — detail in `.claude/rules/feedback.md`
 
-Botón flotante «Deja tu feedback» / «Leave feedback» con una ventana de valoración (1-5 estrellas
-obligatorias), tipo (opinión/bug/sugerencia) y comentario opcional (≤1000). Visible en la landing
-y en la app. Spec: `docs/superpowers/specs/2026-12-05-feedback-button-design.md`; plan:
-`docs/superpowers/plans/2026-12-05-feedback-button.md`. Commits `79b0f86` (backend), `595c73c`
-(IP), `f8ff209` (cliente), `41fc09b` (CSS), más el de esta documentación.
+`#fbFab` + `#feedback-modal` (`js/feedback.js`) → Edge Function `submit-feedback` (forced to
+`eu-west-3`) → `public.feedback`. **Active in production.** Full architecture, antibot layers,
+deploy order and pending checks auto-load from `.claude/rules/feedback.md`. Always-on rules:
+- `public.feedback` has RLS and **NO policies** (+ `revoke all` from anon/authenticated). Never add
+  an insert/select policy; never click "Add RLS policy" on it.
+- Client IP: `cf-connecting-ip` first, never "simplify" back to `X-Forwarded-For`.
+- `user_id` only from the session token, never from the body. Secrets only in Supabase.
+- Results shown inside the modal, never with toasts (toast container is hidden on the landing).
+- Bottom-right stack: coffee 24px → feedback 80px (84 in ≤768) → toasts 136px (144); lesson
+  `padding-bottom` 132px in ≤768. Any new fixed bottom-right piece must re-sum this stack.
+- Deploy order: SQL + secrets → function (+ curl checks) → client. Gates: **N34**,
+  `verify-feedback-fn.js`.
 
-**Estado en producción (2026-12-05): ACTIVO.** Puesta en marcha en el orden de abajo:
-- Jorge creó la tabla (`pg_policies` → 0 filas; privilegios solo `postgres`/`service_role`) y los
-  secretos `TURNSTILE_SECRET` e `IP_HASH_SALT`.
-- Función desplegada con `npx supabase@3.5.0 functions deploy submit-feedback
-  --remote=lksgfimyijkrvqxainuj --use-api --yes` (la CLI exige `--yes` en modo agente; el login lo
-  hizo Jorge en un PowerShell interactivo, porque `supabase login` no funciona sin TTY).
-- Comprobado con `curl`: preflight 204 con CORS correcto; `x-sb-edge-region: eu-west-3`; token
-  falso → 403 `captcha` (prueba de que `TURNSTILE_SECRET` está y se llama a siteverify); token
-  vacío → 400; honeypot → 200 falso; sin JWT → 401 del gateway; `SELECT`/`INSERT` directos a
-  `/rest/v1/feedback` con la anon key → `42501 permission denied`.
-- Después se desplegó el cliente.
-- **Smoke humano OK (2026-12-05):** envío desde la landing (escritorio) → fila con `user_id` NULL;
-  envío con sesión (web móvil, otra cuenta, misma conexión) → fila con su `user_id`. Las dos filas
-  tienen `ip_hash` distinto aunque compartían la conexión: esperado (IPv6 por dispositivo y/o el
-  escritorio saliendo por la VPN/proxy corporativo), no un fallo del límite. Para comparar hashes
-  sin mostrarlos: `select count(*), count(distinct ip_hash) from public.feedback;`.
-- **Aún pendiente:** la prueba de `cf-connecting-ip` (dos envíos válidos en <10 min desde el
-  mismo equipo con `X-Forwarded-For` distintos → el segundo debe dar 429). El aviso amarillo de
-  Cloudflare «Siteverify isn't being called» seguía tras los dos envíos (estadística con retraso;
-  la función SÍ llama a siteverify: sin eso no habría filas). No usar «Fix with Spin»: es un
-  prompt para integrar Turnstile desde cero.
-- En el Table Editor de Supabase hay un botón «Add RLS policy»: **nunca** en esta tabla.
-- **Claves heredadas:** el panel marca `SUPABASE_ANON_KEY`/`SUPABASE_SERVICE_ROLE_KEY` como
-  *deprecated* (Supabase migra a claves publishable/secret). Hoy funcionan; el día que se migre
-  hay que adaptar a la vez esta función (`index.ts` lee esas dos variables y depende de
-  `verify_jwt` con JWT) y `js/config.js`.
-- La CLI deja `supabase/.temp/` (estado local del proyecto enlazado): está en `.gitignore`.
-
-**Arquitectura:**
-
-```
-#fbFab → #feedback-modal (js/feedback.js) → POST {SUPABASE_URL}/functions/v1/submit-feedback?forceFunctionRegion=eu-west-3
-   → Edge Function (supabase/functions/submit-feedback/index.ts + logic.mjs, service role)
-   → public.feedback (RLS activado y SIN políticas)
-```
-
-- **SQL:** `supabase/sql/2026-12-05-feedback.sql` (lo ejecuta Jorge en el SQL Editor). Columnas:
-  `id`, `created_at`, `user_id` (`references auth.users on delete set null`), `rating` 1-5,
-  `kind` (`opinion|bug|suggestion`), `comment` ≤1000, `lang` (`es|en`), `page` ≤30, `ip_hash`.
-  Nunca la IP.
-- **La tabla tiene RLS y NINGUNA política, a propósito (default-deny).** Ni `anon` ni
-  `authenticated` pueden leer ni escribir vía REST; la Edge Function, con la service role, es la
-  **única** que escribe. **Nunca añadir una política de `insert`** (ni de `select`): cualquier
-  cliente podría escribir directamente con la anon key y saltarse captcha, trampas y límites. La
-  verificación es la misma que en `user_progress`/`leaderboard`: `select * from pg_policies where
-  tablename = 'feedback';` → **0 filas**. **Defensa en profundidad:** el SQL hace además
-  `revoke all on public.feedback from anon, authenticated;`, así que una política añadida por
-  error tampoco daría acceso (una política filtra filas, no concede privilegios). Verificación:
-  `information_schema.role_table_grants` para `feedback` → **ninguna fila de `anon` ni de
-  `authenticated`** (la consulta va al final del fichero SQL).
-- **Capas antibot de la función, en este orden** (lógica pura en `logic.mjs`, constantes
-  exportadas):
-  1. **Tamaño + validación estricta** → 400. Cuerpo ≤8192 bytes (`MAX_BODY_BYTES`, leído con
-     tope, sin cargarlo entero; subió de 4 KB en el review final porque 1000 caracteres UTF-8 +
-     un token de 2048 podían rozar los 4 KB; el contenido lo acotan los validadores de campo). `rating` entero 1-5, `kind` de la lista, `comment` opcional ≤1000 tras `trim`
-     (vacío → `null`), `lang` `es|en`, `page` `^[a-z-]{1,30}$`, `captchaToken` 1-2048 chars, `hp`
-     string, `elapsedMs` número ≥0. Los campos desconocidos se ignoran (solo se copian los
-     conocidos).
-  2. **Trampas** → **200 falso sin guardar** (el bot no aprende que lo han cazado): honeypot `hp`
-     no vacío, o `elapsedMs < 3000` (`MIN_ELAPSED_MS`, ms desde que se abrió la ventana).
-  3. **Turnstile en servidor** → 403 `{error:'captcha'}`: `siteverify` con `TURNSTILE_SECRET` y
-     `remoteip`; exige `success`, `hostname` en `ALLOWED_HOSTNAMES` y `action === 'feedback'` (un
-     token del formulario de acceso no vale aquí). Timeout de 8 s; Cloudflare caído = captcha no
-     superado.
-  4. **Límites** (cuatro `count` con `head: true`; un fallo de consulta → 500, *fail closed*):
-     cortacircuitos global **≥200 envíos/hora → 503** (va primero, gana a cualquier 429); por
-     `ip_hash` **10/24 h → 429 con `retryAfterSec` 3600** y **1/10 min → 429 con 600**; por
-     `user_id` (solo con sesión) **1/10 min → 429 con 600**. El 429 lleva también la cabecera
-     `Retry-After`. Nota: el tope diario devuelve 1 h de espera, no lo que queda de las 24 h; el
-     servidor vuelve a decir 429 si se reintenta antes.
-  5. **Inserción** con la service role.
-- **IP del cliente: `cf-connecting-ip` primero**, luego `x-real-ip`, y el primer valor de
-  `x-forwarded-for` solo como último respaldo (fix `595c73c`). **El primer valor de XFF lo escribe
-  el propio cliente:** un bot podía rotar IPs falsas y esquivar el límite por IP.
-  `cf-connecting-ip` lo pone Cloudflare, que va delante de Supabase, y no es falsificable. No
-  "simplificar" volviendo a XFF. Se guarda solo `sha256(ip + IP_HASH_SALT)` en hex.
-  **Contrapartida aceptada de los límites por IP:** detrás de un CGNAT o una IP compartida
-  (operadoras móviles, redes de empresa o universidad) muchas personas comparten IP, y el tope
-  1/10 min y 10/24 h es para todas ellas juntas. Se asume: el feedback es voluntario y el 429 se
-  explica en la ventana.
-- **`user_id` solo del token de sesión, nunca del cuerpo.** La función hace `auth.getUser(bearer)`
-  si el bearer no es la anon key; con la anon key el envío es anónimo. El cliente nunca manda
-  `user_id`, y si lo mandara se ignoraría (validación de la capa 1). `verify_jwt` queda activado
-  (por defecto): la anon key y el token de sesión son JWT. **Depende de la anon key JWT
-  heredada:** si el proyecto pasa a las claves nuevas `sb_publishable_…` (no son JWT), la
-  pasarela rechazaría los envíos anónimos y habría que desplegar con `--no-verify-jwt` (la
-  función ya distingue anon/sesión por su cuenta).
-- **Región fijada en París (`eu-west-3`).** El cliente llama a
-  `…/functions/v1/submit-feedback?forceFunctionRegion=eu-west-3` (constante `FEEDBACK_FN_REGION`
-  en `js/feedback.js`; https://supabase.com/docs/guides/functions/regional-invocation). Por
-  defecto Supabase ejecuta la función en la región más cercana al usuario, y `privacy.html`
-  promete que el feedback se **procesa** en la UE. Parámetro de consulta y no la cabecera
-  `x-region`, para no tocar CORS. Contrapartida aceptada: sin conmutación a otra región si París
-  cae (el envío da `fb_error`). No hay comprobación *fail-closed* de región en `index.ts`, a
-  propósito. Gate: `N34 región`.
-- **Secretos, solo en Supabase** (Edge Functions → Secrets, nunca en el repo): `TURNSTILE_SECRET`
-  (la misma secret key del widget que ya usa Auth) e `IP_HASH_SALT` (aleatorio). Opcionales:
-  `ALLOWED_ORIGINS` (por defecto `https://mycampusistqb.vercel.app,http://localhost:8000`) y
-  `ALLOWED_HOSTNAMES` (por defecto `mycampusistqb.vercel.app`), listas separadas por comas.
-  `SUPABASE_URL`/`SUPABASE_ANON_KEY`/`SUPABASE_SERVICE_ROLE_KEY` los inyecta Supabase. Si falta
-  alguno obligatorio, la función responde 500 y solo registra el nombre del problema, nunca
-  valores. CORS solo refleja orígenes de la lista.
-- **Cliente (`js/feedback.js`, global `Feedback`):** botón `#fbFab` y ventana `#feedback-modal`
-  **a nivel de `<body>`, justo después de `#app-container`** (fuera de `#auth-screen` y de
-  `#app-container`, para existir en los dos). Lo arranca `Auth.init()` (que corre siempre, con y
-  sin sesión) con `if (typeof Feedback !== 'undefined') Feedback.init()`; `init()` es idempotente.
-  Icono `#i-message` en el sprite. Honeypot `#fbHp` (`name="website"`, `tabindex="-1"`,
-  `aria-hidden`, fuera de pantalla). Turnstile propio en `#fbCaptcha` (`action: 'feedback'`, tema
-  `dark` en la landing o el `data-theme` del `<body>` en la app, `compact` si el formulario mide
-  <300px), cargado **solo al abrir la ventana**; si la tarjeta de acceso ya inyectó el script de
-  Cloudflare, lo reutiliza: **nunca se inyecta dos veces**. Desde el review final vale también al
-  revés: `Auth._loadCaptcha` reutiliza la etiqueta que ya inyectó Feedback (espera a su `load`).
-  Un fallo de carga retira la etiqueta en los dos cargadores, así que el estado `failed` de
-  Feedback se recupera en la siguiente apertura (sin etiqueta → reintenta; con
-  `window.turnstile` → pinta). `Auth._captchaState === 'failed'` solo bloquea a Feedback si la
-  etiqueta fallida sigue ahí y no hay `window.turnstile`. Si al abrir cambió el tema (login/
-  logout, tema claro) o `i18n.lang` respecto al pintado, `turnstile.remove()` + re-pintado; si
-  no, `reset`. Token de un solo uso: se resetea tras
-  cada envío, salga como salga. El CSP no cambió (Supabase y Turnstile ya estaban permitidos).
-- **Espera de 3 s en el cliente.** El servidor descarta en silencio (200 falso) los envíos con
-  `elapsedMs < 3000`. Una persona rápida (estrella + captcha resuelto al instante) perdería su
-  feedback sin saberlo, así que `submit()` espera lo que falte (+100 ms) en estado «enviando»
-  antes del `fetch`, con `setTimeout` (`_sleep`; `_now` y `_sleep` son inyectables para el
-  arnés). El `elapsedMs` real enviado es ≥3000. Gate: `N34 humano rápido`.
-- **Escape no cierra la ventana con el foco dentro del iframe de Turnstile.** Las teclas
-  pulsadas dentro de un iframe de otro origen no llegan al `keydown` de la ventana. Límite de la
-  plataforma, aceptado: basta con un Tab fuera del widget, o el botón Cancelar.
-- **El resultado se muestra DENTRO de la ventana, nunca con toasts.** `#toastContainer` vive
-  dentro de `#app-container`, que está en `display:none` en la landing: un toast ahí no lo vería
-  nadie. Por eso existen el estado `#fbDone` («¡Gracias!» / «espera N min») y el mensaje inline
-  `#fbMsg` (`role="alert"`). 200 → gracias + enfriamiento de 10 min; 429 → espera con
-  `retryAfterSec` (o `Retry-After`) + enfriamiento de ese tiempo; 403 → `fb_captcha_failed`;
-  400/500/503/red → `fb_error` y el formulario conserva lo escrito. Los textos van por
-  `textContent`, nunca `innerHTML`.
-- **`Feedback` registra su propio keydown** en la ventana (Escape con `stopPropagation`, trampa de
-  Tab) y en los dos radiogroups (estrellas y tipo: flechas, Home/End, Espacio/Enter, roving
-  tabindex). El keydown delegado de `App` se registra en `App.init()`, que **no corre en la
-  landing**: depender de él dejaría la ventana sin teclado sin sesión. El `stopPropagation` evita
-  que, en la app, ese handler delegado cierre también el drawer.
-- **`body.auth-visible`**: la ponen `Auth._showAuthScreen()` y la ruta de fallo de carga
-  (`_showLoadFailure`), la quita `_hideAuthScreen()`. Feedback la usa para saber si está en la
-  landing (`page: 'landing'`, si no `App.currentView`) y el CSS para bajar el botón a 24px (en la
-  landing no hay café, que vive dentro de `#app-container`).
-- **Enfriamiento local: clave `mycampus_feedback_until`** (ms epoch, con try/catch). Es **solo
-  experiencia de usuario** (botón con `aria-disabled="true"` + clase `fb-cooling`, atenuado; nunca
-  `disabled` real, para que el clic siga llegando y explique la espera). Se borra con limpiar el
-  navegador: **el límite real es el del servidor.** No mover límites al cliente. **Tope de 1 h
-  (`MAX_COOLDOWN_MS`)**, el máximo que pide el servidor: un valor guardado más lejano (manipulado)
-  se **recorta** a ahora + 1 h y se reescribe (recortar solo al leer haría que nunca caducara), y
-  ningún `setTimeout` de reactivación pasa de 2^31-1 ms (`_cooldownDelay`). Gate: `N34 tope`.
-- **Posiciones (CSS):** apilado abajo-derecha en la app: café `24px` (44 de alto; círculo de 48 en
-  ≤768) → feedback `80px` (24 + 44 + 12 de aire; `84px` en ≤768 = 24 + 48 + 12) → toasts. Por eso
-  `.toast-container` subió de 80px a **136px** (**144px** en ≤768) y el colchón de
-  `.lesson-actions` en ≤768 de 72px a **132px** (84 + 48), para que ni los toasts ni los botones de
-  la lección queden bajo los dos círculos. En la landing (`body.auth-visible .fb-fab`) baja a
-  `24px`. Oculto en examen (`body.exam-active .fb-fab`) y, en ≤768, con el drawer abierto
-  (`body.drawer-open .fb-fab`, la clase de `App._setDrawerOpen`, dentro del bloque ≤768). Fondo `--primary-dark` + blanco (5.83:1,
-  mismo par que `.bmc-fab`). Toda nueva pieza fija abajo-derecha debe re-sumar esta pila.
-- **Sección CSS `/* ===== FEEDBACK (2026-12-05) ===== */`** va **justo después del bloque móvil de
-  `.bmc-fab`** y antes de reduced-motion → `:focus-visible`, que siguen siendo el tail. El override
-  ≤768 de `.fb-fab` y del `.toast-container` vive dentro de esa sección, *después* de sus reglas
-  base (misma especificidad: gana por orden, lección `.bmc-fab`). Las reglas de la ventana llevan
-  prefijo `#feedback-modal` (especificidad de id, lección avatar/celebration/ranking).
-  `validate-contrast.js` ganó dos pares (`text2` y `text3` sobre `surface2`: tipo no marcado y
-  placeholder).
-- **Orden de puesta en marcha — no invertir:**
-  1. Jorge: ejecutar el SQL y comprobar `pg_policies` → 0 filas; crear los secretos
-     `TURNSTILE_SECRET` e `IP_HASH_SALT`.
-  2. Desplegar la función y probarla con `curl`: sin captcha → 403; `POST /rest/v1/feedback` con
-     la anon key → rechazado (RLS); trampa → 200 sin fila nueva. Llamar con
-     `?forceFunctionRegion=eu-west-3` y **confirmar la cabecera de respuesta
-     `x-sb-edge-region: eu-west-3`** (si no, el feedback no se procesa en París).
-     **Comprobar que `cf-connecting-ip` llega a la función:** dos envíos válidos (captcha real)
-     en menos de 10 min con distinto `X-Forwarded-For` falsificado → el segundo **debe** dar 429.
-     Si da 200, la IP sale de XFF (falsificable) y el límite por IP no sirve.
-  3. Desplegar el cliente (Vercel), `verify-prod.sh`, y un envío real en la landing y otro con
-     sesión.
-
-  Al revés (cliente antes que función/tabla/secretos) el botón se ve y **falla en cada envío**.
-  Para apagarlo en una emergencia basta con que la función responda error (o borrarla): el cliente
-  muestra `fb_error` y la app sigue funcionando.
-- **Desplegar la función:** la CLI de Supabase no está instalada. `npx supabase login` y después
-  `npx supabase functions deploy submit-feedback` desde la raíz del repo, o el editor de funciones
-  del panel (hay que subir **los dos** ficheros, `index.ts` y `logic.mjs`: `index.ts` importa el
-  segundo). supabase-js fijado a `npm:@supabase/supabase-js@2.110.0`, la misma versión que el
-  cliente. `supabase/` está en `.vercelignore`: nunca se sirve desde Vercel.
-- **Leer el feedback:** solo desde el panel de Supabase (Table Editor → `feedback`, o SQL Editor,
-  p. ej. `select created_at, rating, kind, comment, lang, page, user_id from feedback order by
-  created_at desc;`). No hay aviso por email ni vista en la app, por diseño.
-- **Privacidad:** `privacy.html` ES/EN tiene la sección «Feedback voluntario» / «Voluntary
-  feedback» (ver Privacy Policy arriba).
-- **Gates:** familia **N34** en `verify-runtime.js` (i18n `fb_*` pareadas; markup fuera de
-  `#app-container`/`#auth-screen`, dialog, honeypot, `#i-message`, script entre sync y auth;
-  comportamentales con `loadApp()` y `opts.fetchImpl`: sin estrellas no hay `fetch`, payload sin
-  `user_id` y con `captchaToken`/`hp`/`elapsedMs`, 200/429/403, enfriamiento que sobrevive a una
-  recarga y caduca, `textContent`, `auth-visible`; CSS anclado a reglas reales) + **N30 P1** con
-  `ORDER.length + 2` + **`scripts/verify-feedback-fn.js`** (lógica de `logic.mjs`, en pre-commit y
-  CI) + los checks de feedback en `validate-responsive.js` (manual). `index.ts` (Deno) no tiene
-  gate local: se verifica con los `curl` del paso 2.
