@@ -100,9 +100,30 @@ const AvatarSelector = {
     document.getElementById('avatarSave').addEventListener('click', () => this._save());
 
     // Escape cierra el modal (ronda 2). El foco de vuelta lo gestiona closeModal().
+    // Trampa de Tab (2026-12-06): Tab/Shift+Tab dan la vuelta dentro del modal
+    // en vez de escapar a la página que queda detrás del scrim.
     document.getElementById('avatar-modal').addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') this.closeModal();
+      if (e.key === 'Escape') { this.closeModal(); return; }
+      if (e.key === 'Tab') this._trapTab(e);
     });
+  },
+
+  _trapTab(e) {
+    const modal = document.getElementById('avatar-modal');
+    if (!modal || typeof modal.querySelectorAll !== 'function') return;
+    const sel = 'button:not([disabled]), [href], input:not([disabled]), [tabindex]:not([tabindex="-1"])';
+    const items = Array.from(modal.querySelectorAll(sel));
+    if (!items.length) return;
+    const first = items[0];
+    const last = items[items.length - 1];
+    const active = document.activeElement;
+    if (e.shiftKey && (active === first || !items.includes(active))) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && (active === last || !items.includes(active))) {
+      e.preventDefault();
+      first.focus();
+    }
   },
 
   // Cambio de cuenta sin recarga (auditoría 2026-11-16, S1). init() registra
@@ -206,7 +227,7 @@ const AvatarSelector = {
           <div class="av-badge">${a.badge[i18n.lang]}</div>
           <div class="av-desc">${a.desc[i18n.lang]}</div>
         </div>
-        <div class="av-check">✓</div>
+        <div class="av-check">${App._icon('check')}</div>
       </div>
     `).join('');
 

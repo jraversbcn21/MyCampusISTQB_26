@@ -918,14 +918,19 @@ commits `2df5af2..4879e14`:
   `transitionend`/`animationend` without re-verifying under reduced motion — today everything is
   `setTimeout`-driven, which is what makes the blunt block safe.
 
-**Still open (deliberate leftovers after round 2 + the mobile round):** the avatar modal has no Tab
-focus-trap (Escape + focus-return work); the nested-TTS AT nit in `#flashcard` (decision upheld —
+**Closed 2026-12-06 (gate `N35`):** the avatar modal now has a Tab focus-trap
+(`AvatarSelector._trapTab`, in the modal's own keydown next to Escape), and the leftover structural
+glyphs moved to the sprite: TTS 🔇/🔊 → `#i-volume-x`/`#i-volume` (set via `innerHTML` with
+`App._icon`, never `textContent`), exam-review ✓/✗ → `#i-check`/`#i-x`, `.av-check` → `#i-check`,
+the lesson "Volver" ← → `#i-arrow-left`, fc-stats 🔴🟡🟢 → `#i-dot` coloured with the `--*-text`
+tokens (`.fc-dot-hard/ok/easy`). The review's 💡 stays as a decorative emoji with `aria-hidden`.
+
+**Still open (deliberate leftovers after round 2 + the mobile round):** the nested-TTS AT nit in `#flashcard` (decision upheld —
 functionally safe, verified no double-fire); three pre-existing accent/raw-color-as-text exceptions
 enumerated in the `N12` comment in `verify-runtime.js` (`.chapter-number` — large/bold, 3:1 threshold;
 `.lesson-chapter-tag` — a hex literal invisible to the token regex; `.lesson-content code` —
 `var(--secondary)` in CSS with no validator pair); and a handful of structural ✓/✗ and icon-only
-emoji glyphs left out of I8's scope (exam-review markers, avatar `.av-check`, TTS 🔇/🔊, the "Volver"
-← arrow, fc-stats 🔴🟡🟢) queued for a future minor pass. The answered daily-challenge options'
+emoji glyphs left out of I8's scope, since migrated (see above). The answered daily-challenge options'
 focusable-but-inert parity is an upheld decision, not a bug.
 
 ## Mobile Adaptability (2026-07-21)
@@ -1346,8 +1351,14 @@ y la racha volvió a 1. Reproducido con los módulos reales y cerrado. Gate: fam
   sobre la copia local se pierde cuando se aplica la nube; hay que recalcularlo tras el volcado.
 - **No recupera rachas ya rotas:** la de la usuaria que lo reportó solo se restauraría a mano en
   Supabase (`user_progress.data.streak`/`lastStudyDate`).
-- Sin arreglar (menor): con la pestaña abierta pasada la medianoche, la racha no se recalcula hasta
-  la siguiente acción que la toque.
+- **Pestaña abierta pasada la medianoche (arreglado 2026-12-06, gate `N35`):**
+  `App._startDayWatcher()` (al final de `App.init`, una sola vez) llama a `_checkDayRollover()`
+  cada 60 s con la pestaña visible y en cada `visibilitychange`→visible. Si cambió el día,
+  `updateStreakAndDate()` + logros + sidebar. **Dos guards load-bearing:** no actúa con
+  `body.auth-visible` (tras logout `App.state` sigue siendo el de la cuenta saliente, y estamparlo
+  fresco engañaría al "gana el más reciente") ni con `Sync._reconciled === false` (misma trampa
+  N22; tras reconciliar ya recalcula `auth.js`). El intervalo hace `unref()` si existe, para que
+  el arnés de Node no se quede colgado.
 - Arnés: `loadApp()` expone ahora también `AvatarSelector` y `Onboarding` para poder stubearlos y
   recorrer la rama de arranque real de `_onAuthSuccess` (con `App.init` stubeado).
 

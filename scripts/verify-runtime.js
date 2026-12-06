@@ -3224,6 +3224,107 @@ const SAMPLE_Q = {
       !ORDER.some(f => /i18n\.lang === '(es|en)' \?/.test(fs.readFileSync(path.join(ROOT, 'js', f), 'utf8'))));
   }
 
+  /* ---- N35: pendientes menores cerrados (2026-12-06) ----
+     Racha con la pestaña abierta pasada la medianoche, trampa de Tab en el
+     modal del avatar y los últimos glifos emoji estructurales al sprite. */
+  {
+    const RealDate = Date;
+    const setDay = (iso) => {
+      const fixed = new RealDate(iso + 'T12:00:00').getTime();
+      globalThis.Date = class extends RealDate {
+        constructor(...a) { a.length ? super(...a) : super(fixed); }
+        static now() { return fixed; }
+      };
+    };
+    try {
+      setDay('2026-12-02');
+      const mk = () => {
+        const ctx = loadApp();
+        const { App } = ctx;
+        App.state = { xp: 10, streak: 14, lastStudyDate: new Date().toDateString(),
+          completedLessons: [], examHistory: [], activityLog: [], unlockedAchievements: [] };
+        App.updateSidebar = () => {};
+        App.checkAchievements = () => {};
+        ctx.Sync._reconciled = true;
+        return ctx;
+      };
+      const a = mk();
+      check('N35 medianoche: mismo día no recalcula', a.App._checkDayRollover() === false && a.App.state.streak === 14);
+      setDay('2026-12-03');
+      check('N35 medianoche: al cambiar de día con la pestaña abierta la racha sube (14 → 15)',
+        a.App._checkDayRollover() === true && a.App.state.streak === 15
+        && a.App.state.lastStudyDate === new Date().toDateString());
+      check('N35 medianoche: segundo chequeo el mismo día no suma otra vez',
+        a.App._checkDayRollover() === false && a.App.state.streak === 15);
+
+      setDay('2026-12-02');
+      const b = mk();
+      b.Sync._reconciled = false;
+      setDay('2026-12-03');
+      check('N35 medianoche: no toca el estado antes de reconciliar con la nube',
+        b.App._checkDayRollover() === false && b.App.state.streak === 14);
+
+      setDay('2026-12-02');
+      const c = mk();
+      c.document.body.classList.add('auth-visible');
+      setDay('2026-12-03');
+      check('N35 medianoche: no toca el estado con la landing visible (tras logout)',
+        c.App._checkDayRollover() === false && c.App.state.streak === 14);
+    } finally {
+      globalThis.Date = RealDate;
+    }
+    const appSrc = fs.readFileSync(path.join(ROOT, 'js', 'app.js'), 'utf8');
+    check('N35 medianoche: init arranca el vigilante (intervalo + visibilitychange, una sola vez)',
+      /this\._startDayWatcher\(\);\s*\},/.test(appSrc)
+      && /_startDayWatcher\(\)\s*\{\s*if \(this\._dayWatcherStarted\) return;/.test(appSrc)
+      && /setInterval\([\s\S]{0,80}_checkDayRollover\(\)[\s\S]{0,40}60000\)/.test(appSrc)
+      && /addEventListener\('visibilitychange'[\s\S]{0,80}_checkDayRollover\(\)/.test(appSrc));
+
+    // Trampa de Tab del modal del avatar (comportamental con un modal falso).
+    {
+      const ctx = loadApp();
+      const mkF = (n) => ({ n, focused: 0, focus() { this.focused++; ctx.document.activeElement = this; } });
+      const f1 = mkF(1), f2 = mkF(2), f3 = mkF(3);
+      const modal = { querySelectorAll: () => [f1, f2, f3] };
+      const origGet = ctx.document.getElementById;
+      ctx.document.getElementById = (id) => id === 'avatar-modal' ? modal : origGet.call(ctx.document, id);
+      const ev = (shift) => ({ key: 'Tab', shiftKey: shift, prevented: false, preventDefault() { this.prevented = true; } });
+      ctx.document.activeElement = f3;
+      const e1 = ev(false); ctx.AvatarSelector._trapTab(e1);
+      check('N35 avatar: Tab en el último foco vuelve al primero', e1.prevented && ctx.document.activeElement === f1);
+      const e2 = ev(true); ctx.AvatarSelector._trapTab(e2);
+      check('N35 avatar: Shift+Tab en el primero va al último', e2.prevented && ctx.document.activeElement === f3);
+      ctx.document.activeElement = f2;
+      const e3 = ev(false); ctx.AvatarSelector._trapTab(e3);
+      check('N35 avatar: Tab en medio sigue el orden natural', !e3.prevented);
+      const avSrc = fs.readFileSync(path.join(ROOT, 'js', 'avatar.js'), 'utf8');
+      check('N35 avatar: el keydown del modal delega Tab en _trapTab',
+        /getElementById\('avatar-modal'\)\.addEventListener\('keydown'[\s\S]{0,160}e\.key === 'Tab'\) this\._trapTab\(e\)/.test(avSrc));
+    }
+
+    // Glifos estructurales migrados al sprite.
+    const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+    const avSrc = fs.readFileSync(path.join(ROOT, 'js', 'avatar.js'), 'utf8');
+    const css = fs.readFileSync(path.join(ROOT, 'css', 'styles.css'), 'utf8');
+    check('N35 sprite: símbolos #i-volume, #i-volume-x e #i-dot',
+      ['volume', 'volume-x', 'dot'].every(n => html.includes(`<symbol id="i-${n}" viewBox="0 0 24 24">`)));
+    check('N35 TTS: sin 🔇/🔊 en app.js; el botón usa el sprite',
+      !/[🔇🔊]/u.test(appSrc) && /_icon\('volume-x'\)/.test(appSrc) && /_icon\('volume'\)/.test(appSrc));
+    check('N35 revisión de examen: ✓/✗ sustituidos por #i-check/#i-x',
+      /review-item-wrong">\$\{this\._icon\('x'\)\}/.test(appSrc)
+      && /review-item-correct">\$\{this\._icon\('check'\)\}/.test(appSrc));
+    check('N35 avatar: .av-check usa #i-check, no el glifo ✓',
+      /class="av-check">\$\{App\._icon\('check'\)\}/.test(avSrc) && !avSrc.includes('✓'));
+    check('N35 lección: el "Volver al curriculum" usa #i-arrow-left, no ←', !html.includes('←')
+      && /<svg class="icon" aria-hidden="true"><use href="#i-arrow-left"\/><\/svg> <span data-i18n="back_curriculum">/.test(html));
+    check('N35 flashcards: puntos de color del sprite en lugar de 🔴🟡🟢, con tokens --*-text',
+      !/[🔴🟡🟢]/u.test(html)
+      && ['hard', 'ok', 'easy'].every(k => html.includes(`class="icon fc-dot-${k}"`))
+      && /\.fc-dot-hard \{ color: var\(--danger-text\); \}/.test(css)
+      && /\.fc-dot-ok \{ color: var\(--warning-text\); \}/.test(css)
+      && /\.fc-dot-easy \{ color: var\(--success-text\); \}/.test(css));
+  }
+
   console.log(failures ? `\n❌ ${failures} chequeo(s) fallando.` : '\n✅ Todos los chequeos de runtime pasan.');
   process.exit(failures ? 1 : 0);
 })().catch(e => { console.error('❌ El arnés reventó:', e); process.exit(1); });

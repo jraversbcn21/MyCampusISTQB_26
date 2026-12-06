@@ -713,9 +713,9 @@ const App = {
 
     document.getElementById('fcTag').textContent = card.chapterTag[lang];
     document.getElementById('fcQuestion').innerHTML = `${card.q[lang]}
-      <button class="fc-tts-btn" onclick="App._handleTTS('question',event)" aria-label="${i18n.t('read_question_aria')}">🔇</button>`;
+      <button class="fc-tts-btn" onclick="App._handleTTS('question',event)" aria-label="${i18n.t('read_question_aria')}">${this._icon('volume-x')}</button>`;
     document.getElementById('fcAnswer').innerHTML = `${card.a[lang]}
-      <button class="fc-tts-btn" onclick="App._handleTTS('answer',event)" aria-label="${i18n.t('read_answer_aria')}">🔇</button>`;
+      <button class="fc-tts-btn" onclick="App._handleTTS('answer',event)" aria-label="${i18n.t('read_answer_aria')}">${this._icon('volume-x')}</button>`;
     document.getElementById('cardCounter').textContent = `${this.fcIndex + 1}/${this.fcCards.length}`;
 
     const inner = document.getElementById('flashcardInner');
@@ -730,7 +730,7 @@ const App = {
   flipFlashcard() {
     window.speechSynthesis.cancel();
     document.querySelectorAll('.fc-tts-btn').forEach(b => {
-      b.textContent = '🔇';
+      b.innerHTML = this._icon('volume-x');
       b.classList.remove('fc-tts-playing');
     });
     const inner = document.getElementById('flashcardInner');
@@ -1172,9 +1172,9 @@ const App = {
       ${wrongOnes.slice(0, 10).map(q => `
         <div class="review-item">
           <div class="review-item-q">${q.q[lang]}</div>
-          <div class="review-item-wrong">✗ ${i18n.t('your_answer')}: ${q.options[lang][this.examAnswers[this.examQuestions.indexOf(q)]] || '—'}</div>
-          <div class="review-item-correct">✓ ${i18n.t('correct_answer')}: ${q.options[lang][q.correct]}</div>
-          <div class="review-item-exp">💡 ${q.explanation[lang]}</div>
+          <div class="review-item-wrong">${this._icon('x')} ${i18n.t('your_answer')}: ${q.options[lang][this.examAnswers[this.examQuestions.indexOf(q)]] || '—'}</div>
+          <div class="review-item-correct">${this._icon('check')} ${i18n.t('correct_answer')}: ${q.options[lang][q.correct]}</div>
+          <div class="review-item-exp"><span aria-hidden="true">💡</span> ${q.explanation[lang]}</div>
         </div>`).join('')}`;
   },
 
@@ -1962,6 +1962,43 @@ const App = {
         });
       }
     }
+
+    this._startDayWatcher();
+  },
+
+  // Racha con la pestaña abierta pasada la medianoche (2026-12-06). Antes el
+  // día solo se recalculaba en init/addXP/reto diario: una pestaña abierta de
+  // un día para otro no contaba el día nuevo hasta la siguiente acción con XP.
+  // Abrir la app cuenta como día (decisión de producto, N32), así que tener la
+  // pestaña VISIBLE al cambiar de día también cuenta. Chequeo cada minuto (solo
+  // con la pestaña visible) y al volver a ella. Una sola vez por página.
+  _startDayWatcher() {
+    if (this._dayWatcherStarted) return;
+    this._dayWatcherStarted = true;
+    const visible = () => typeof document === 'undefined' || !document.visibilityState
+      || document.visibilityState === 'visible';
+    if (typeof setInterval === 'function') {
+      const id = setInterval(() => { if (visible()) this._checkDayRollover(); }, 60000);
+      if (id && typeof id.unref === 'function') id.unref(); // Node (arnés): no retener el proceso
+    }
+    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+      document.addEventListener('visibilitychange', () => { if (visible()) this._checkDayRollover(); });
+    }
+  },
+
+  _checkDayRollover() {
+    if (!this.state || this.state.lastStudyDate === new Date().toDateString()) return false;
+    // Nunca con la landing visible (tras logout App.state es aún el de la
+    // cuenta saliente: estamparlo fresco engañaría al "gana el más reciente")
+    // ni antes de reconciliar con la nube (misma trampa, N22): Auth ya
+    // recalcula el día tras volcar la nube (N32).
+    if (typeof document !== 'undefined' && document.body && document.body.classList
+        && document.body.classList.contains('auth-visible')) return false;
+    if (typeof Sync !== 'undefined' && Sync._reconciled === false) return false;
+    this.updateStreakAndDate();
+    this.checkAchievements();
+    this.updateSidebar();
+    return true;
   },
 
   // Re-sincroniza el scroll tras rotar si iOS lo dejó en estado inválido:
@@ -2004,12 +2041,12 @@ const App = {
 
     if (window.speechSynthesis.speaking) {
       window.speechSynthesis.cancel();
-      btn.textContent = '🔇';
+      btn.innerHTML = this._icon('volume-x');
       btn.classList.remove('fc-tts-playing');
       return;
     }
 
-    btn.textContent = '🔊';
+    btn.innerHTML = this._icon('volume');
     btn.classList.add('fc-tts-playing');
 
     const utterance = new SpeechSynthesisUtterance(text);
@@ -2018,7 +2055,7 @@ const App = {
     utterance.pitch = 1.0;
 
     const onEnd = () => {
-      btn.textContent = '🔇';
+      btn.innerHTML = this._icon('volume-x');
       btn.classList.remove('fc-tts-playing');
     };
     utterance.onend = onEnd;

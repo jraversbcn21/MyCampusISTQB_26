@@ -977,6 +977,10 @@ body {
   color: var(--text2);
 }
 .fc-stat { display: flex; align-items: center; gap: 6px; }
+/* Puntos de color del sprite (#i-dot) en lugar de los emojis 🔴🟡🟢 (2026-12-06). */
+.fc-dot-hard { color: var(--danger-text); }
+.fc-dot-ok { color: var(--warning-text); }
+.fc-dot-easy { color: var(--success-text); }
 
 /* ===== SIMULATOR ===== */
 .sim-header { margin-bottom: 28px; }
